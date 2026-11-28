@@ -65,6 +65,6 @@ The code is in `chessreview/`: `fetch.py` (chess.com API), `analyse.py` (Stockfi
 - Code: [GPL-3.0](LICENSE).
 - Chess pieces: *Cardinal* by sadsnake1, from [Lichess](https://github.com/lichess-org/lila), under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only. See `chessreview/pieces/cardinal/LICENSE.txt`.
 - Stockfish is GPL-3.0, and is downloaded from its official releases rather than included here.
-- The screenshot shows Morphy's 1858 "Opera Game" (public domain).
+- The demo shows Morphy's 1858 "Opera Game" (public domain).
 
 Not affiliated with chess.com.

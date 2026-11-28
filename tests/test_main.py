@@ -9,7 +9,7 @@ def test_second_run_skips_cached_analysis(tmp_path):
     def fake_fetch(username, cache_dir):
         return recs
 
-    def fake_analyse(rec, engine_path, nodes):
+    def fake_analyse(rec, engine_path, nodes, progress=None):
         calls.append(rec.id)
         return {"id": rec.id, "white": "me", "black": "opp", "user_color": "white", "result": "win",
                 "time_class": "rapid", "end_time": 1, "start_fen": "8/8/8/8/8/8/8/8 w - - 0 1",
@@ -51,7 +51,7 @@ def _recs(n):
 
 
 def _fake_analyse(seen):
-    def analyse(rec, engine_path, nodes):
+    def analyse(rec, engine_path, nodes, progress=None):
         seen.append(rec.id)
         return {"id": rec.id, "white": "me", "black": "opp", "user_color": "white", "result": "win",
                 "time_class": "rapid", "end_time": rec.end_time, "start_fen": "8/8/8/8/8/8/8/8 w - - 0 1",
@@ -144,3 +144,25 @@ def test_no_username_and_no_one_to_ask_exits_cleanly(tmp_path, monkeypatch):
     monkeypatch.setattr(builtins, "input", lambda p="": (_ for _ in ()).throw(EOFError))
     with pytest.raises(SystemExit):
         get_username(None, tmp_path, ask=answer)
+
+
+def test_speed_test_warns_and_waits_first(capsys):
+    from main import speed_test
+    events = []
+    nps = speed_test("engine", ask=lambda q: events.append(("ask", q)) or "",
+                     bench=lambda path, progress=None: events.append(("bench", path)) or 12_345_678.9)
+    assert nps == 12_345_679
+    assert [e[0] for e in events] == ["ask", "bench"]          # waits for Enter before testing
+    out = capsys.readouterr().out
+    assert "speed test" in out.lower()
+    assert "keep this window in front" in out.lower()
+    assert "12.3 million positions per second" in out
+    assert "--benchmark" in out                                 # how to redo it
+
+
+def test_progress_bar_text():
+    from main import progress_line
+    assert progress_line(0, 70, 0) .startswith("  [------------------------]   0/70")
+    line = progress_line(35, 70, 60)  # half done after 60 s
+    assert "[############------------]" in line and "35/70 positions" in line and "about 1 min left" in line
+    assert "done" in progress_line(70, 70, 120)

@@ -43,3 +43,9 @@ def test_missed_chance():
     assert a["moves"][3]["grade"] == "blunder"
     assert nc3["missed_chance"] is True
     assert nc3["label"] == "Missed a free queen on g5"
+
+
+def test_progress_is_reported_per_position():
+    calls = []
+    analyse_game(rec(FOOLS), ENGINE, nodes=20_000, progress=lambda done, total: calls.append((done, total)))
+    assert calls[0] == (1, 5) and calls[-1] == (5, 5)

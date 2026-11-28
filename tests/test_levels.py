@@ -41,3 +41,10 @@ def test_ask_level():
 def test_benchmark_measures_speed():
     nps = benchmark(ENGINE, seconds_per_position=0.3)
     assert nps > 100_000
+
+
+@pytest.mark.skipif(not ENGINE.exists(), reason="engine missing")
+def test_benchmark_reports_progress():
+    calls = []
+    benchmark(ENGINE, seconds_per_position=0.1, progress=lambda d, t: calls.append((d, t)))
+    assert calls == [(1, 3), (2, 3), (3, 3)]

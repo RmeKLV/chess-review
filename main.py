@@ -37,6 +37,48 @@ def answer(prompt: str) -> str:
         return ""
 
 
+SPEED_TEST_WARNING = """
+Next: a one-time speed test of your computer (about 12 seconds).
+It works your processor at full power to measure how fast it analyses.
+For a correct result, keep this window in front and don't use other programs until it's done;
+Windows slows down programs that run in the background.
+"""
+
+
+def progress_line(done: int, total: int, elapsed: float, unit: str = "positions") -> str:
+    """A text progress bar, e.g. '  [######------]  35/70 positions, about 1 min left'."""
+    width = 24
+    filled = round(width * done / total) if total else width
+    line = f"  [{'#' * filled}{'-' * (width - filled)}] {done:>3}/{total} {unit}"
+    if total and done >= total:
+        return line + ", done"
+    if done:
+        left = elapsed / done * (total - done) / 60
+        line += ", under a minute left" if left < 0.75 else f", about {round(left)} min left"
+    return line
+
+
+def _printer(unit: str):
+    """A progress callback that redraws one line in place."""
+    start = time.time()
+
+    def show(done: int, total: int) -> None:
+        end = "\n" if done >= total else ""
+        print("\r" + progress_line(done, total, time.time() - start, unit).ljust(70), end=end, flush=True)
+    return show
+
+
+def speed_test(engine, ask=answer, bench=benchmark) -> int:
+    """Warn, wait for Enter, then measure positions per second."""
+    print(SPEED_TEST_WARNING)
+    ask("Press Enter to start the speed test...")
+    print("Testing speed...", flush=True)
+    nps = round(bench(engine, progress=_printer("tests")))
+    print(f"  Done: {nps / 1e6:.1f} million positions per second.")
+    print("  (If something was running in the background, redo it any time: analyse.bat --benchmark)\n")
+    return nps
+
+
 def _load_cfg(root: Path) -> dict:
     p = Path(root) / "config.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
@@ -144,7 +186,7 @@ def run(username: str, root: Path, nodes: int, fetch=fetch_games, analyse=analys
         opp = rec.black if rec.user_color == "white" else rec.white
         print(f"Analysing {i}/{len(todo)}: vs {opp} ({rec.time_class})...", flush=True)
         t = time.time()
-        a = analyse(rec, engine, nodes)
+        a = analyse(rec, engine, nodes, progress=_printer("positions"))
         a["version"] = ANALYSIS_VERSION
         a["nodes"] = nodes
         (analysis_dir / f"{rec.id}.json").write_text(json.dumps(a), encoding="utf-8")
@@ -170,9 +212,7 @@ def main() -> None:
     interactive = sys.stdin.isatty()
     cfg = _load_cfg(ROOT)
     if args.benchmark or not cfg.get("nps"):
-        print("Testing your computer's speed (about 12 seconds, only needed once)...", flush=True)
-        cfg["nps"] = round(benchmark(engine_path()))
-        print(f"  {cfg['nps'] / 1e6:.1f} million positions per second.")
+        cfg["nps"] = speed_test(engine_path())
     level = args.level or cfg.get("level")
     if not level or args.benchmark:
         rating = user_rating(username)

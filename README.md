@@ -25,7 +25,7 @@ You need **Python 3.9 or newer** ([python.org/downloads](https://www.python.org/
 2. Start it:
    - **Windows:** double-click `analyse.bat`.
    - **Mac / Linux:** open a terminal in the folder and run `./analyse.sh`.
-3. Type your chess.com username when asked. A quick speed test (about 12 seconds) follows, then you choose how precise the analysis should be. It suggests a level based on your rating and shows how long each takes on your computer. All of this is remembered.
+3. Type your chess.com username when asked. A one-time speed test (about 12 seconds) follows; it tells you before it starts, and you should keep the window in front while it runs, because Windows slows down background programs. Then you choose how precise the analysis should be. It suggests a level based on your rating and shows how long each takes on your computer. All of this is remembered.
 
 The first run installs what's needed by itself: the `python-chess` library, plus the official [Stockfish](https://stockfishchess.org) engine for your computer, downloaded from its GitHub releases. Then it analyses your games and opens the report in your browser.
 

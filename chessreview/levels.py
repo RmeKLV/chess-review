@@ -33,16 +33,18 @@ def estimate_minutes(level: str, nps: float, positions: int = POSITIONS_PER_GAME
     return LEVELS[level] * positions / nps / 60
 
 
-def benchmark(engine_path: Path, seconds_per_position: float = 4.0) -> float:
+def benchmark(engine_path: Path, seconds_per_position: float = 4.0, progress=None) -> float:
     """Positions per second this computer searches, using all CPU cores (about 12 seconds)."""
     engine = chess.engine.SimpleEngine.popen_uci(str(engine_path))
     try:
         engine.configure({"Threads": os.cpu_count() or 1, "Hash": 1024})
         nodes = secs = 0.0
-        for fen in BENCH_FENS:
+        for i, fen in enumerate(BENCH_FENS, 1):
             info = engine.analyse(chess.Board(fen), chess.engine.Limit(time=seconds_per_position))
             nodes += info.get("nodes", 0)
             secs += info.get("time", seconds_per_position)
+            if progress:
+                progress(i, len(BENCH_FENS))
         return nodes / secs if secs else 0.0
     finally:
         engine.quit()

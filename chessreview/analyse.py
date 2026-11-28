@@ -41,7 +41,7 @@ def _pv_san(board: chess.Board, pv: list[chess.Move]) -> list[str]:
     return out
 
 
-def analyse_game(rec: GameRecord, engine_path: Path, nodes: int = 40_000_000) -> dict:
+def analyse_game(rec: GameRecord, engine_path: Path, nodes: int = 40_000_000, progress=None) -> dict:
     """Analyse every position with a fixed amount of work (`nodes` positions searched per move)."""
     game = chess.pgn.read_game(io.StringIO(rec.pgn))
     board = game.board() if game else chess.Board()
@@ -65,10 +65,12 @@ def analyse_game(rec: GameRecord, engine_path: Path, nodes: int = 40_000_000) ->
                 if term is not None:
                     scores.append(term)
                     pvs.append([])
-                    continue
-                info = engine.analyse(b, chess.engine.Limit(nodes=nodes))
-                scores.append(info["score"])
-                pvs.append(info.get("pv", []))
+                else:
+                    info = engine.analyse(b, chess.engine.Limit(nodes=nodes))
+                    scores.append(info["score"])
+                    pvs.append(info.get("pv", []))
+                if progress:
+                    progress(len(scores), len(boards))
         finally:
             engine.quit()
 

@@ -1,0 +1,8 @@
+engine/
+data/
+reports/
+downloads/
+__pycache__/
+.superpowers/
+.pytest_cache/
+config.json

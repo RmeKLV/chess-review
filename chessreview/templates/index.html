@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Chess Reviews</title>
+<style>
+:root { --bg:#f6f5f2; --fg:#1d1d1f; --muted:#6b6b70; --card:#fff; --line:#e3e1dc; --hover:#efede8;
+  --blunder:#d93a3a; --mistake:#e8862a; --inaccuracy:#c9a400; --win:#2e8b57; --loss:#c0392b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#16171a; --fg:#ececef; --muted:#9a9aa2; --card:#1f2024;
+  --line:#2e3036; --hover:#272930; --inaccuracy:#e0c040; --win:#4fbf7f; --loss:#e06050; } }
+:root[data-theme="dark"] { --bg:#16171a; --fg:#ececef; --muted:#9a9aa2; --card:#1f2024;
+  --line:#2e3036; --hover:#272930; --inaccuracy:#e0c040; --win:#4fbf7f; --loss:#e06050; }
+#theme { position:fixed; top:12px; right:12px; z-index:10; width:38px; height:38px; border-radius:50%;
+  border:1px solid var(--line); background:var(--card); color:var(--fg); font-size:18px; cursor:pointer;
+  box-shadow:0 1px 4px rgba(0,0,0,.15); }
+#theme:hover { background:var(--hover); }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+main { max-width:1000px; margin:0 auto; padding:24px 16px; }
+h1 { font-size:22px; margin:0 0 4px; }
+p.sub { color:var(--muted); margin:0 0 20px; }
+.wrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; }
+table { border-collapse:collapse; width:100%; }
+.stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-bottom:14px; }
+.stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+.stat b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+.stat span { color:var(--muted); font-size:13px; }
+.stat .won { color:var(--win); font-size:inherit; } .stat .lost { color:var(--loss); font-size:inherit; }
+th.blunder, th.mistake, th.inaccuracy { text-align:center; font-size:14px; }
+.legend { color:var(--muted); font-size:13px; margin-top:8px; }
+@media (max-width: 640px) { .opt { display:none; } th, td { padding:9px 8px; } .stat b { font-size:18px; } td .muted { display:none; } td:first-child { white-space:normal; font-size:13px; } }
+th, td { padding:10px 12px; text-align:left; border-bottom:1px solid var(--line); white-space:nowrap; }
+th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; }
+tbody tr { cursor:pointer; } tbody tr:hover { background:var(--hover); }
+tbody tr:last-child td { border-bottom:none; }
+a { color:inherit; font-weight:600; text-decoration:none; }
+.muted { color:var(--muted); font-size:13px; }
+.res.won { color:var(--win); } .res.lost { color:var(--loss); }
+td.n { text-align:center; font-variant-numeric:tabular-nums; font-weight:600; }
+.blunder { color:var(--blunder); } .mistake { color:var(--mistake); } .inaccuracy { color:var(--inaccuracy); }
+</style>
+<script>
+// Light/dark: the saved choice wins, otherwise follow the system setting.
+try { const t = localStorage.getItem("chess-review-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+function isDark() { const t = document.documentElement.dataset.theme;
+  return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; }
+function toggleTheme() {
+  const t = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("chess-review-theme", t); } catch (e) {}
+  setThemeIcon();
+  if (window.onThemeChange) window.onThemeChange();
+}
+function setThemeIcon() { const b = document.getElementById("theme");
+  if (b) { b.textContent = isDark() ? "☀" : "☾"; b.title = isDark() ? "Light mode" : "Dark mode"; } }
+</script>
+</head>
+<body>
+<button id="theme" onclick="toggleTheme()" aria-label="Switch light or dark mode"></button>
+<script>setThemeIcon();</script>
+<main>
+<h1>My Chess Reviews</h1>
+<p class="sub">Every game analysed by Stockfish. Click a game to step through it and see your mistakes.</p>
+<div class="stats">__STATS__</div>
+<div class="wrap"><table>
+<thead><tr><th>Date</th><th>Game</th><th class="opt">You</th><th class="opt">Type</th><th>Result</th><th class="opt">Moves</th>
+<th class="blunder" title="Blunders">??</th><th class="mistake" title="Mistakes">?</th><th class="inaccuracy" title="Inaccuracies">?!</th></tr></thead>
+<tbody>
+__ROWS__
+</tbody></table></div>
+<p class="legend"><span class="blunder">??</span> blunders &middot; <span class="mistake">?</span> mistakes &middot; <span class="inaccuracy">?!</span> inaccuracies (yours only)</p>
+</main>
+</body>
+</html>

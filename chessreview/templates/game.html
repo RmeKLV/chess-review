@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root { --bg:#f6f5f2; --fg:#1d1d1f; --muted:#6b6b70; --card:#fff; --line:#e3e1dc; --hover:#efede8;
+  --light:#ebecd0; --dark:#739552; --last:rgba(255,255,51,.5);
+  --blunder:#d93a3a; --mistake:#e8862a; --inaccuracy:#c9a400; --best:#2e9e4f; --win:#2e8b57; --loss:#c0392b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#16171a; --fg:#ececef; --muted:#9a9aa2; --card:#1f2024;
+  --line:#2e3036; --hover:#272930; --inaccuracy:#e0c040; --win:#4fbf7f; --loss:#e06050; } }
+:root[data-theme="dark"] { --bg:#16171a; --fg:#ececef; --muted:#9a9aa2; --card:#1f2024;
+  --line:#2e3036; --hover:#272930; --inaccuracy:#e0c040; --win:#4fbf7f; --loss:#e06050; }
+#theme { position:fixed; top:12px; right:12px; z-index:10; width:38px; height:38px; border-radius:50%;
+  border:1px solid var(--line); background:var(--card); color:var(--fg); font-size:18px; cursor:pointer;
+  box-shadow:0 1px 4px rgba(0,0,0,.15); }
+#theme:hover { background:var(--hover); }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+main { max-width:1100px; margin:0 auto; padding:20px 16px 40px; }
+a.back { color:var(--muted); text-decoration:none; font-size:14px; }
+h1 { font-size:20px; margin:6px 0 2px; }
+.sub { color:var(--muted); margin:0 0 16px; }
+.sub .won { color:var(--win); font-weight:600; } .sub .lost { color:var(--loss); font-weight:600; }
+.layout { display:grid; grid-template-columns:minmax(0, 520px) minmax(0, 1fr); gap:20px; align-items:start; }
+@media (max-width: 860px) { .layout { grid-template-columns:minmax(0, 1fr); } }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+.boardwrap { position:relative; width:100%; aspect-ratio:1; border-radius:6px; overflow:hidden; }
+#board { display:grid; grid-template-columns:repeat(8, 1fr); grid-template-rows:repeat(8, 1fr); width:100%; height:100%; }
+.sq { position:relative; display:flex; align-items:center; justify-content:center; user-select:none; }
+.sq.l { background:var(--light); } .sq.d { background:var(--dark); }
+.sq.last::after { content:""; position:absolute; inset:0; background:var(--last); }
+.pc { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; }
+.coord { position:absolute; font-size:11px; font-weight:600; opacity:.75; z-index:1; }
+.sq.l .coord { color:var(--dark); } .sq.d .coord { color:var(--light); }
+.coord.f { right:3px; bottom:1px; } .coord.r { left:3px; top:1px; }
+#arrows { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2; }
+.controls { display:flex; gap:6px; margin-top:10px; }
+.controls button { flex:1; padding:8px 0; font-size:16px; border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:8px; cursor:pointer; }
+.controls button:hover { background:var(--hover); }
+.jump { display:flex; gap:6px; margin-top:6px; }
+.jump button { flex:1; padding:7px 0; font-size:13px; font-weight:600; border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:8px; cursor:pointer; }
+.jump button:hover:not(:disabled) { background:var(--hover); } .jump button:disabled { opacity:.4; cursor:default; }
+#coach { margin-top:12px; min-height:96px; }
+#coach .box { border-left:4px solid var(--line); background:var(--hover); border-radius:6px; padding:10px 12px; }
+#coach .box.blunder { border-color:var(--blunder); } #coach .box.mistake { border-color:var(--mistake); } #coach .box.inaccuracy { border-color:var(--inaccuracy); }
+#coach .head { font-weight:600; }
+.linebtns { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.linebtns button { padding:7px 10px; font-size:13px; font-weight:600; border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:8px; cursor:pointer; }
+.linebtns button:hover { background:var(--bg); }
+#coach .box.lineview { border-color:#3b82f6; }
+.pv { margin-top:6px; line-height:1.9; }
+.pvm { padding:2px 5px; border-radius:5px; cursor:pointer; white-space:nowrap; }
+.pvm:hover { background:var(--card); } .pvm.cur { background:#f5f682; color:#1d1d1f; font-weight:600; }
+#coach .next { color:var(--muted); font-size:13px; margin-top:6px; }
+#coach .line { color:var(--muted); font-size:14px; margin-top:2px; }
+.badge { display:inline-block; padding:1px 7px; border-radius:999px; font-size:12px; font-weight:700; color:#fff; vertical-align:1px; }
+.badge.blunder { background:var(--blunder); } .badge.mistake { background:var(--mistake); }
+.badge.inaccuracy { background:var(--inaccuracy); color:#1d1d1f; } .badge.missed { background:#6a5acd; }
+.label { margin-top:4px; font-weight:600; }
+h2 { font-size:15px; margin:0 0 10px; }
+#mistakes { list-style:none; margin:0; padding:0; }
+#mistakes li { padding:9px 10px; border-radius:8px; cursor:pointer; border:1px solid transparent; }
+#mistakes li:hover { background:var(--hover); }
+#mistakes li.on { border-color:var(--line); background:var(--hover); }
+#mistakes .mv { font-weight:600; }
+#mistakes .det { color:var(--muted); font-size:13px; }
+.empty { color:var(--muted); }
+#graph { width:100%; height:110px; display:block; cursor:pointer; margin-top:4px; }
+#moves { display:grid; grid-template-columns:36px 1fr 1fr; gap:2px 6px; font-size:14px; max-height:260px; overflow-y:auto; }
+#moves .no { color:var(--muted); text-align:right; padding:2px 0; }
+#moves .m { padding:2px 6px; border-radius:5px; cursor:pointer; }
+#moves .m:hover { background:var(--hover); } #moves .m.cur { background:#f5f682; color:#1d1d1f; }
+.m.blunder { color:var(--blunder); font-weight:700; } .m.mistake { color:var(--mistake); font-weight:700; } .m.inaccuracy { color:var(--inaccuracy); font-weight:600; }
+.side > .card + .card { margin-top:14px; }
+.hint { color:var(--muted); font-size:12px; margin-top:8px; }
+</style>
+<script>
+// Light/dark: the saved choice wins, otherwise follow the system setting.
+try { const t = localStorage.getItem("chess-review-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+function isDark() { const t = document.documentElement.dataset.theme;
+  return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; }
+function toggleTheme() {
+  const t = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("chess-review-theme", t); } catch (e) {}
+  setThemeIcon();
+  if (window.onThemeChange) window.onThemeChange();
+}
+function setThemeIcon() { const b = document.getElementById("theme");
+  if (b) { b.textContent = isDark() ? "☀" : "☾"; b.title = isDark() ? "Light mode" : "Dark mode"; } }
+</script>
+</head>
+<body>
+<button id="theme" onclick="toggleTheme()" aria-label="Switch light or dark mode"></button>
+<script>setThemeIcon();</script>
+<main>
+<a class="back" href="index.html">&larr; All games</a>
+<h1>__TITLE__</h1>
+<p class="sub" id="sub"></p>
+<div class="layout">
+  <div>
+    <div class="card">
+      <div class="boardwrap"><div id="board"></div><svg id="arrows" viewBox="0 0 8 8"></svg></div>
+      <div class="controls">
+        <button id="first" title="Start (Home)">&#x23EE;</button><button id="prev" title="Back (&larr;)">&#x25C0;</button>
+        <button id="next" title="Forward (&rarr;)">&#x25B6;</button><button id="last" title="End (End)">&#x23ED;</button>
+      </div>
+      <div class="jump"><button id="prevmis">&#x25C0; Previous mistake</button><button id="nextmis">Next mistake &#x25B6;</button></div>
+      <div id="coach"></div>
+      <div class="hint">Keys: &larr; &rarr; step through the game, &uarr; &darr; jump between your mistakes. Red arrow: your move. Green arrow: the best move.</div>
+    </div>
+  </div>
+  <div class="side">
+    <div class="card"><h2>Your mistakes</h2><ul id="mistakes"></ul></div>
+    <div class="card"><h2>Who was winning <span class="muted" style="font-weight:400;color:var(--muted)">(up = you)</span></h2><svg id="graph" viewBox="0 0 600 110" preserveAspectRatio="none"></svg></div>
+    <div class="card"><h2>Moves</h2><div id="moves"></div></div>
+  </div>
+</div>
+<p class="hint">Pieces: Cardinal by sadsnake1 (Lichess), CC BY-NC-SA 4.0.</p>
+</main>
+<script>
+const GAME = __GAME_JSON__;
+const CONFIG = { orientation: "__ORIENTATION__" };
+const OUTCOME = "__OUTCOME__";
+const PIECES = __PIECES_JSON__;
+const GRADE_NAME = { blunder:"Blunder", mistake:"Mistake", inaccuracy:"Inaccuracy" };
+const GRADE_SYM = { blunder:"??", mistake:"?", inaccuracy:"?!" };
+const moves = GAME.moves, n = moves.length, flip = CONFIG.orientation === "black";
+const userIsWhite = GAME.user_color === "white";
+const positions = [GAME.start_fen].concat(moves.slice(1).map(m => m.fen_before), [GAME.final_fen]).slice(0, n + 1);
+const evalsWhite = [GAME.start_eval_white_cp].concat(moves.map(m => m.eval_after_white_cp));
+let ply = 0;
+let line = null; // when set, the board shows an engine line instead of the game
+
+function curFen() { return line ? (line.idx === 0 ? line.base : line.fens[line.idx - 1]) : positions[ply]; }
+function curLast() { return line ? (line.idx > 0 ? line.ucis[line.idx - 1] : null) : (ply > 0 ? moves[ply - 1].uci : null); }
+function evalWords(cpWhite) {
+  const u = userIsWhite ? cpWhite : -cpWhite, a = Math.abs(u);
+  const num = a >= 1000 ? (u > 0 ? "mate for you" : "mate against you") : (u > 0 ? "+" : u < 0 ? "\u2212" : "") + (a / 100).toFixed(1);
+  const w = a >= 900 ? (u > 0 ? "you're winning easily" : "you're lost") : a >= 300 ? (u > 0 ? "you're winning" : "you're losing")
+          : a >= 120 ? (u > 0 ? "you're better" : "you're worse") : "about equal";
+  return `${w} (${num})`;
+}
+function startLine(kind) {
+  const m = moves[ply], L = kind === "best" ? m.best_line : m.reply_line;
+  if (!L || !L.sans.length) return;
+  line = Object.assign({}, L, { idx: 1, base: kind === "best" ? m.fen_before : positions[ply + 1],
+    title: kind === "best" ? `If you had played ${m.best_san}` : `After your ${m.san}: how your opponent can punish it` });
+  drawBoard(); drawCoach();
+}
+function stepLine(i) { line.idx = Math.max(0, Math.min(line.sans.length, i)); drawBoard(); drawCoach(); }
+function exitLine() { line = null; drawBoard(); drawCoach(); }
+function lineNo(i) { // move number label for the i-th move of the line
+  const parts = line.base.split(" "), whiteFirst = parts[1] === "w", start = +parts[5];
+  const white = (i % 2 === 0) === whiteFirst, num = start + Math.floor((i + (whiteFirst ? 0 : 1)) / 2);
+  return white ? `${num}. ` : (i === 0 ? `${num}... ` : "");
+}
+function drawLine(c, svg, css) {
+  const L = line;
+  c.innerHTML = `<div class="box lineview"><div class="head">${esc(L.title)}</div>` +
+    `<div class="label">${esc(L.summary)}</div>` +
+    `<div class="pv">` + L.sans.map((s, i) => `<span class="pvm ${i + 1 === L.idx ? "cur" : ""}" data-i="${i + 1}">${lineNo(i)}${esc(s)}</span>`).join(" ") + `</div>` +
+    `<div class="next">Move ${L.idx} of ${L.sans.length} &middot; &larr; &rarr; step through this line &middot; Esc to go back</div>` +
+    `<div class="linebtns"><button data-exit="1">&#x2715; Back to the game</button></div></div>`;
+  svg.innerHTML = L.idx < L.ucis.length ? arrow(L.ucis[L.idx], "#3b82f6") : "";
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c])); }
+function moveNo(m) { return Math.ceil(m.ply / 2) + (m.color === "white" ? ". " : "... "); }
+
+document.getElementById("sub").innerHTML =
+  `${esc(GAME.white)} (white) vs ${esc(GAME.black)} (black) &middot; you played ${esc(GAME.user_color)} &middot; ` +
+  `<span class="${OUTCOME.toLowerCase()}">${OUTCOME}</span> (${esc(GAME.result)})`;
+
+function parseFen(fen) {
+  const rows = fen.split(" ")[0].split("/"), grid = [];
+  for (const row of rows) { const r = []; for (const ch of row) { if (/\d/.test(ch)) for (let i = 0; i < +ch; i++) r.push(null); else r.push(ch); } grid.push(r); }
+  return grid; // grid[0] = rank 8
+}
+function sqXY(sq) { // "e4" -> board-view x,y (0..7)
+  const f = sq.charCodeAt(0) - 97, r = +sq[1] - 1;
+  return flip ? [7 - f, r] : [f, 7 - r];
+}
+
+function drawBoard() {
+  const grid = parseFen(curFen()), b = document.getElementById("board");
+  const last = curLast();
+  const hl = last ? [last.slice(0, 2), last.slice(2, 4)] : [];
+  let h = "";
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const f = flip ? 7 - x : x, r = flip ? y : 7 - y; // file 0..7, rank 0..7
+    const name = String.fromCharCode(97 + f) + (r + 1), pc = grid[7 - r][f];
+    const cls = ((f + r) % 2 === 1 ? "l" : "d") + (hl.includes(name) ? " last" : "");
+    let inner = "";
+    if (pc) {
+      inner += `<img class="pc" draggable="false" alt="${pc}" src="${PIECES[(pc === pc.toUpperCase() ? "w" : "b") + pc.toUpperCase()]}">`;
+    }
+    if (y === 7) inner += `<span class="coord f">${String.fromCharCode(97 + f)}</span>`;
+    if (x === 0) inner += `<span class="coord r">${r + 1}</span>`;
+    h += `<div class="sq ${cls}">${inner}</div>`;
+  }
+  b.innerHTML = h;
+}
+
+function arrow(uci, color) {
+  const [x1, y1] = sqXY(uci.slice(0, 2)), [x2, y2] = sqXY(uci.slice(2, 4));
+  const ax = x1 + .5, ay = y1 + .5, bx = x2 + .5, by = y2 + .5, len = Math.hypot(bx - ax, by - ay);
+  const ux = (bx - ax) / len, uy = (by - ay) / len, ex = bx - ux * .32, ey = by - uy * .32;
+  const px = -uy * .22, py = ux * .22;
+  return `<line x1="${ax}" y1="${ay}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width=".17" stroke-linecap="round" opacity=".85"/>` +
+    `<polygon points="${bx},${by} ${ex + px},${ey + py} ${ex - px},${ey - py}" fill="${color}" opacity=".85"/>`;
+}
+
+function drawCoach() {
+  const c = document.getElementById("coach"), svg = document.getElementById("arrows");
+  const css = getComputedStyle(document.documentElement);
+  if (line) return drawLine(c, svg, css);
+  let h = "", arrows = "";
+  const m = ply < n ? moves[ply] : null;
+  if (m && m.grade && (m.is_user || m.grade === "blunder")) {
+    const who = m.is_user ? "Your move here" : "Your opponent's move here";
+    h = `<div class="box ${m.grade}"><div class="head">${who}: ${moveNo(m)}${esc(m.san)} <span class="badge ${m.grade}">${GRADE_NAME[m.grade]}</span>` +
+        (m.missed_chance ? ` <span class="badge missed">Missed chance</span>` : "") + `</div>` +
+        (m.label && m.is_user ? `<div class="label">${esc(m.label)}</div>` : "") +
+        `<div class="line">Best was <b style="color:var(--best)">${esc(m.best_san)}</b>` +
+        (!m.is_user && m.pv_san.length ? ` &middot; engine line: ${esc(m.pv_san.join(" "))}` : "") + `</div>` +
+        (m.is_user ? `<div class="line">Before: ${evalWords(evalsWhite[ply])} &rarr; after your move: <b>${evalWords(evalsWhite[ply + 1])}</b></div>` +
+          `<div class="linebtns">` + (m.best_line && m.best_line.sans.length ? `<button data-line="best">&#x25B6; Play the best line</button>` : "") +
+          (m.reply_line && m.reply_line.sans.length ? `<button data-line="reply">&#x25B6; What happens after your move</button>` : "") + `</div>` : "") +
+        (m.missed_chance ? `<div class="line">Your opponent had just blundered, and this move let the chance slip.</div>` : "") +
+        (!m.is_user ? `<div class="line">Your opponent is about to blunder. Can you find how to punish it?</div>` : "") +
+        `<div class="next">Press &rarr; to continue the game.</div></div>`;
+    arrows = arrow(m.uci, css.getPropertyValue("--blunder").trim()) + arrow(m.best_uci, css.getPropertyValue("--best").trim());
+  } else if (ply > 0) {
+    const p = moves[ply - 1];
+    h = `<div class="line">Last move: ${moveNo(p)}<b>${esc(p.san)}</b>${p.grade ? " " + GRADE_SYM[p.grade] : ""}${p.is_user ? " (you)" : ""}</div>` +
+        (ply === n ? `<div class="line">End of the game: ${OUTCOME.toLowerCase()} (${esc(GAME.result)}).</div>` : "");
+  } else {
+    h = `<div class="line">Start of the game. Press &rarr; to play through it, or <b>Next mistake</b> to jump straight to your first mistake.</div>`;
+  }
+  const idx = mistakePlies();
+  document.getElementById("prevmis").disabled = !idx.some(p => p < ply);
+  document.getElementById("nextmis").disabled = !idx.some(p => p > ply);
+  c.innerHTML = h;
+  svg.innerHTML = arrows;
+}
+
+function drawMistakes() {
+  const ul = document.getElementById("mistakes"), list = moves.filter(m => m.is_user && m.grade);
+  if (!list.length) { ul.innerHTML = `<li class="empty">No mistakes found. Nice game!</li>`; return; }
+  ul.innerHTML = list.map(m =>
+    `<li data-ply="${m.ply - 1}" class="${m.ply - 1 === ply ? "on" : ""}"><span class="mv">${moveNo(m)}${esc(m.san)}</span> ` +
+    `<span class="badge ${m.grade}">${GRADE_NAME[m.grade]}</span>` + (m.missed_chance ? ` <span class="badge missed">Missed chance</span>` : "") +
+    (m.label ? `<div class="label">${esc(m.label)}</div>` : "") +
+    `<div class="det">Best: ${esc(m.best_san)}</div></li>`).join("");
+}
+
+function wc(cp) { return 2 / (1 + Math.exp(-0.00368208 * cp)) - 1; }
+function drawGraph() {
+  const svg = document.getElementById("graph"), W = 600, H = 110, mid = H / 2;
+  const pts = evalsWhite.map((e, i) => [n ? i / n * W : 0, mid - wc(userIsWhite ? e : -e) * (mid - 4)]);
+  const css = getComputedStyle(document.documentElement);
+  let h = `<rect width="${W}" height="${H}" fill="${css.getPropertyValue("--hover")}"/>` +
+    `<line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="${css.getPropertyValue("--line")}" stroke-width="1"/>`;
+  if (n) {
+    const line = pts.map(p => p.join(",")).join(" ");
+    const area = `<polygon points="0,${mid} ${line} ${W},${mid}"`;
+    h += `<defs><clipPath id="up"><rect width="${W}" height="${mid}"/></clipPath>` +
+      `<clipPath id="down"><rect y="${mid}" width="${W}" height="${mid}"/></clipPath></defs>` +
+      `${area} clip-path="url(#up)" fill="${css.getPropertyValue("--win")}" opacity=".3"/>` +
+      `${area} clip-path="url(#down)" fill="${css.getPropertyValue("--loss")}" opacity=".3"/>`;
+    h += `<polyline points="${line}" fill="none" stroke="${css.getPropertyValue("--fg")}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+    moves.forEach((m, i) => { if (m.is_user && m.grade && m.grade !== "inaccuracy") {
+      const [x, y] = pts[i + 1]; h += `<circle cx="${x}" cy="${y}" r="3.5" fill="${css.getPropertyValue("--" + m.grade)}"/>`; } });
+    h += `<line x1="${ply / n * W}" y1="0" x2="${ply / n * W}" y2="${H}" stroke="${css.getPropertyValue("--best")}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  }
+  svg.innerHTML = h;
+}
+
+function drawMoves() {
+  let h = "";
+  for (let i = 0; i < n; i += 2) {
+    h += `<div class="no">${i / 2 + 1}.</div>`;
+    for (const j of [i, i + 1]) {
+      const m = moves[j];
+      h += m ? `<div class="m ${m.grade || ""} ${j + 1 === ply ? "cur" : ""}" data-ply="${j + 1}">${esc(m.san)}${m.grade ? GRADE_SYM[m.grade] : ""}</div>` : "<div></div>";
+    }
+  }
+  document.getElementById("moves").innerHTML = h || `<div class="empty" style="grid-column:1/-1">No moves were played.</div>`;
+  // Scroll only the move list, never the page.
+  const box = document.getElementById("moves"), cur = box.querySelector(".cur");
+  if (cur) {
+    const top = cur.offsetTop - box.offsetTop;
+    if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - cur.offsetHeight)
+      box.scrollTop = top - box.clientHeight / 2;
+  }
+}
+
+function setPly(p) { line = null; ply = Math.max(0, Math.min(n, p)); drawBoard(); drawCoach(); drawMistakes(); drawGraph(); drawMoves(); }
+
+document.getElementById("coach").onclick = e => {
+  const t = e.target.closest("[data-line],[data-exit],[data-i]");
+  if (!t) return;
+  if (t.dataset.line) startLine(t.dataset.line);
+  else if (t.dataset.exit) exitLine();
+  else stepLine(+t.dataset.i);
+};
+document.getElementById("first").onclick = () => line ? stepLine(0) : setPly(0);
+document.getElementById("prev").onclick = () => line ? stepLine(line.idx - 1) : setPly(ply - 1);
+document.getElementById("next").onclick = () => line ? stepLine(line.idx + 1) : setPly(ply + 1);
+document.getElementById("last").onclick = () => line ? stepLine(line.sans.length) : setPly(n);
+function mistakePlies() { return moves.filter(m => m.is_user && m.grade).map(m => m.ply - 1); }
+function nextMistake() { const p = mistakePlies().find(p => p > ply); if (p !== undefined) setPly(p); }
+function prevMistake() { const p = mistakePlies().reverse().find(p => p < ply); if (p !== undefined) setPly(p); }
+document.getElementById("nextmis").onclick = nextMistake;
+document.getElementById("prevmis").onclick = prevMistake;
+document.addEventListener("keydown", e => {
+  if (line) {
+    const k = { ArrowLeft:line.idx - 1, ArrowRight:line.idx + 1, Home:0, End:line.sans.length }[e.key];
+    if (k !== undefined) { e.preventDefault(); return stepLine(k); }
+    if (e.key === "Escape") return exitLine();
+  }
+  if (e.key === "ArrowDown") { e.preventDefault(); return nextMistake(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); return prevMistake(); }
+  const k = { ArrowLeft:ply - 1, ArrowRight:ply + 1, Home:0, End:n }[e.key];
+  if (k !== undefined) { e.preventDefault(); setPly(k); }
+});
+document.getElementById("mistakes").onclick = e => { const li = e.target.closest("li[data-ply]"); if (li) setPly(+li.dataset.ply); };
+document.getElementById("moves").onclick = e => { const d = e.target.closest("[data-ply]"); if (d) setPly(+d.dataset.ply); };
+document.getElementById("graph").onclick = e => {
+  const r = e.currentTarget.getBoundingClientRect(); if (n) setPly(Math.round((e.clientX - r.left) / r.width * n));
+};
+window.onThemeChange = () => { drawGraph(); drawCoach(); };
+setPly(0);
+</script>
+</body>
+</html>

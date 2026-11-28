@@ -1,0 +1,92 @@
+"""Download a chess.com player's games through the public API and cache them as JSON."""
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+USER_AGENT = "chess-review-tool"
+API = "https://api.chess.com/pub/player/{u}/games/archives"
+
+
+@dataclass
+class GameRecord:
+    id: str
+    pgn: str
+    user_color: str  # "white" | "black"
+    time_class: str
+    end_time: int
+    white: str
+    black: str
+    result: str  # the user's result string from chess.com, e.g. "win", "checkmated"
+    white_rating: int | None = None
+    black_rating: int | None = None
+
+
+def urlopen_json(url: str) -> dict:
+    req = Request(url, headers={"User-Agent": USER_AGENT})
+    with urlopen(req, timeout=30) as resp:
+        return json.load(resp)
+
+
+def _record(g: dict, username: str) -> GameRecord | None:
+    if g.get("rules", "chess") != "chess" or not g.get("pgn"):
+        return None
+    u = username.lower()
+    if g["white"]["username"].lower() == u:
+        color = "white"
+    elif g["black"]["username"].lower() == u:
+        color = "black"
+    else:
+        return None
+    return GameRecord(
+        id=g["url"].rstrip("/").split("/")[-1],
+        pgn=g["pgn"],
+        user_color=color,
+        time_class=g.get("time_class", ""),
+        end_time=int(g.get("end_time", 0)),
+        white=g["white"]["username"],
+        black=g["black"]["username"],
+        result=g[color].get("result", ""),
+        white_rating=g["white"].get("rating"),
+        black_rating=g["black"].get("rating"),
+    )
+
+
+def load_cached(cache_dir: Path) -> list[GameRecord]:
+    recs = []
+    for p in cache_dir.glob("*.json"):
+        if p.name.startswith("_"):
+            continue
+        recs.append(GameRecord(**json.loads(p.read_text(encoding="utf-8"))))
+    return sorted(recs, key=lambda r: r.end_time)
+
+
+def fetch_games(username: str, cache_dir: Path, http_get=urlopen_json) -> list[GameRecord]:
+    """Fetch new games into cache_dir and return all cached standard games, oldest first.
+
+    Months already fetched are skipped, except the two newest, which may still be growing.
+    Network failures are reported as a warning; cached games are still returned.
+    """
+    cache_dir = Path(cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    months_file = cache_dir / "_months.json"
+    done = set(json.loads(months_file.read_text())) if months_file.exists() else set()
+    try:
+        archives = http_get(API.format(u=username.lower()))["archives"]
+        recent = set(archives[-2:])
+        for url in archives:
+            if url in done and url not in recent:
+                continue
+            for g in http_get(url).get("games", []):
+                rec = _record(g, username)
+                if rec:
+                    (cache_dir / f"{rec.id}.json").write_text(json.dumps(asdict(rec)), encoding="utf-8")
+            done.add(url)
+        months_file.write_text(json.dumps(sorted(done)))
+    except (URLError, HTTPError, TimeoutError, OSError, KeyError, ValueError) as e:
+        print(f"Warning: could not download games ({e}); using cached games.", file=sys.stderr)
+    return load_cached(cache_dir)

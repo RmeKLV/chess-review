@@ -220,10 +220,15 @@ function drawBoard() {
 function arrow(uci, color) {
   const [x1, y1] = sqXY(uci.slice(0, 2)), [x2, y2] = sqXY(uci.slice(2, 4));
   const ax = x1 + .5, ay = y1 + .5, bx = x2 + .5, by = y2 + .5, len = Math.hypot(bx - ax, by - ay);
-  const ux = (bx - ax) / len, uy = (by - ay) / len, ex = bx - ux * .32, ey = by - uy * .32;
-  const px = -uy * .22, py = ux * .22;
-  return `<line x1="${ax}" y1="${ay}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width=".17" stroke-linecap="round" opacity=".85"/>` +
-    `<polygon points="${bx},${by} ${ex + px},${ey + py} ${ex - px},${ey - py}" fill="${color}" opacity=".85"/>`;
+  // One shape (shaft + head), so there is no darker seam where two see-through parts overlap.
+  const ux = (bx - ax) / len, uy = (by - ay) / len, px = -uy, py = ux;
+  const head = Math.min(.42, len * .45), hw = Math.min(.27, .15 + len * .06), sw = .09;
+  const sx = ax + ux * .18, sy = ay + uy * .18;            // start a little off the centre of the from-square
+  const hx = bx - ux * head, hy = by - uy * head;          // where the head begins
+  const pt = (x, y) => `${x.toFixed(3)},${y.toFixed(3)}`;
+  const pts = [pt(sx + px * sw, sy + py * sw), pt(hx + px * sw, hy + py * sw), pt(hx + px * hw, hy + py * hw), pt(bx, by),
+               pt(hx - px * hw, hy - py * hw), pt(hx - px * sw, hy - py * sw), pt(sx - px * sw, sy - py * sw)];
+  return `<polygon points="${pts.join(" ")}" fill="${color}" opacity=".8" stroke="${color}" stroke-width=".02" stroke-linejoin="round"/>`;
 }
 
 function drawCoach() {
@@ -347,6 +352,18 @@ document.getElementById("graph").onclick = e => {
 };
 window.onThemeChange = () => { drawGraph(); drawCoach(); };
 setPly(0);
+// Open at a given moment: game_<id>.html#ply=11&line=reply&step=3&theme=dark
+(function () {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("theme") === "dark" || h.get("theme") === "light") {
+    document.documentElement.dataset.theme = h.get("theme"); setThemeIcon();
+  }
+  if (h.has("ply")) setPly(+h.get("ply") || 0);
+  if (h.get("line") === "best" || h.get("line") === "reply") {
+    startLine(h.get("line"));
+    if (line && h.has("step")) stepLine(+h.get("step"));
+  }
+})();
 </script>
 </body>
 </html>

@@ -111,17 +111,28 @@ def test_ask_count_answers():
 
 def test_imported_games_are_analysed_too(tmp_path):
     from tests.test_imports import BOT_GAME
-    (tmp_path / "import").mkdir()
-    (tmp_path / "import" / "bot.pgn").write_text(BOT_GAME, encoding="utf-8")
+    (tmp_path / "data" / "imported").mkdir(parents=True)
+    (tmp_path / "data" / "imported" / "bot.pgn").write_text(BOT_GAME, encoding="utf-8")
     (tmp_path / "config.json").write_text('{"since": 99999999999}')  # older online games were skipped before
     seen = []
     run("exampleuser", tmp_path, 1000, fetch=lambda u, d: _recs(3), analyse=_fake_analyse(seen), choose=lambda n, m: 1 / 0)
     assert seen == ["computer-1000000001"]
 
 
-def test_import_folder_is_created(tmp_path):
+def test_old_import_folder_is_moved_and_its_games_analysed(tmp_path):
+    from tests.test_imports import BOT_GAME
+    (tmp_path / "import").mkdir()
+    (tmp_path / "import" / "bot.pgn").write_text(BOT_GAME, encoding="utf-8")
+    seen = []
+    run("exampleuser", tmp_path, 1000, fetch=lambda u, d: [], analyse=_fake_analyse(seen))
+    assert not (tmp_path / "import").exists()
+    assert (tmp_path / "data" / "imported" / "bot.pgn").exists()
+    assert seen == ["computer-1000000001"]
+
+
+def test_tip_about_bot_games_when_none_added(tmp_path, capsys):
     run("me", tmp_path, 1000, fetch=lambda u, d: [], analyse=_fake_analyse([]))
-    assert (tmp_path / "import").is_dir()
+    assert "add-game.bat" in capsys.readouterr().out
 
 
 def test_no_one_to_answer_uses_defaults(monkeypatch):
@@ -166,3 +177,33 @@ def test_progress_bar_text():
     line = progress_line(35, 70, 60)  # half done after 60 s
     assert "[############------------]" in line and "35/70 positions" in line and "about 1 min left" in line
     assert "done" in progress_line(70, 70, 120)
+
+
+def test_add_games_by_paste_and_by_file(tmp_path, capsys):
+    from main import add_games
+    from tests.test_imports import BOT_GAME
+    lines = iter(BOT_GAME.split("\n"))
+    assert add_games([], tmp_path, "exampleuser", ask=lambda p="": next(lines)) == 1
+    out = capsys.readouterr().out
+    assert "Paste" in out and "Added 1 game" in out
+    f = tmp_path / "x.pgn"
+    f.write_text(BOT_GAME, encoding="utf-8")
+    assert add_games([str(f)], tmp_path, "exampleuser") == 1
+    assert len(list((tmp_path / "data" / "imported").glob("*.pgn"))) == 2
+
+
+def test_add_games_nothing_valid_explains(tmp_path, capsys):
+    from main import add_games
+    lines = iter(["hello", "", ""])
+    assert add_games([], tmp_path, "exampleuser", ask=lambda p="": next(lines)) == 0
+    assert "Share" in capsys.readouterr().out
+
+
+def test_added_games_are_analysed_even_with_last(tmp_path):
+    from tests.test_imports import BOT_GAME
+    (tmp_path / "data" / "imported").mkdir(parents=True)
+    (tmp_path / "data" / "imported" / "bot.pgn").write_text(BOT_GAME, encoding="utf-8")
+    seen = []
+    recs = [GameRecord(f"n{i}", "", "white", "rapid", 2_000_000_000 + i, "me", "opp", "win") for i in range(3)]
+    run("exampleuser", tmp_path, 1000, fetch=lambda u, d: recs, analyse=_fake_analyse(seen), last=1)
+    assert sorted(seen) == ["computer-1000000001", "n2"]

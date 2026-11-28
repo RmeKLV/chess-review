@@ -35,13 +35,12 @@ Later runs only analyse new games, so just run `analyse.bat` / `./analyse.sh` ag
 
 ### Games against bots (and other sites)
 
-chess.com doesn't share games against its bots with other programs, so add those yourself:
+chess.com doesn't share games against its bots with other programs, so add those yourself with **`add-game.bat`** (Mac/Linux: `./add-game.sh`):
 
-1. On chess.com, open the game, click **Share**, choose **PGN**, and **Download** it. You can also copy the text into a file ending in `.pgn`.
-2. Put the file in the `import` folder.
-3. Run `analyse.bat` / `./analyse.sh` as usual.
+- **Paste:** on chess.com, open the game, click **Share**, choose **PGN**, and click **Copy**. Double-click `add-game.bat`, paste (right-click or Ctrl+V), and press Enter.
+- **Or drag** a downloaded `.pgn` file onto `add-game.bat`.
 
-Games from other sites work the same way. One file can hold many games, and your username must match White or Black in the file.
+The game is saved and analysed straight away, and it stays in your game list from then on. Games from other sites work the same way. A file can hold many games, and your username must be White or Black in it.
 
 ### Options
 
@@ -70,7 +69,7 @@ Suggested: Standard below 1200 rating, Deep up to 2000, Maximum above. Stockfish
 - `reports/index.html`: the list of your games. Open it any time.
 - `data/`: your downloaded games and the saved analysis.
 - `engine/`: Stockfish.
-- `import/`: game files you add yourself (bot games, other sites).
+- `data/imported/`: games you added with `add-game.bat`.
 - `config.json`: your username, your computer's speed and your precision level.
 
 ## For developers

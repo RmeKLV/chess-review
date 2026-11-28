@@ -1,4 +1,4 @@
-"""Games you add yourself: PGN files dropped into the `import` folder.
+"""Games you add yourself (add-game.bat): pasted PGN text or PGN files, kept in data/imported.
 
 Useful for games against chess.com's bots (chess.com doesn't publish those) and games from other sites.
 """
@@ -6,7 +6,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
+import shutil
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -92,3 +95,91 @@ def import_games(folder: Path, username: str) -> list[GameRecord]:
                 black_rating=_rating(h.get("BlackElo")),
             ))
     return recs
+
+
+# --- Adding games: pasted text or files (used by add-game.bat) ---
+
+RESULT_AT_END = re.compile(r"(1-0|0-1|1/2-1/2|\*)\s*$")
+
+
+def read_pasted_pgn(ask=input) -> str:
+    """Read pasted PGN text line by line. Stops after the game's result (e.g. '1-0'),
+    after two empty lines in a row, or when the input ends."""
+    lines: list[str] = []
+    blanks = 0
+    while True:
+        try:
+            line = ask("")
+        except EOFError:
+            break
+        lines.append(line)
+        if not line.strip():
+            blanks += 1
+            if blanks >= 2 and any(l.strip() for l in lines):
+                break
+            continue
+        blanks = 0
+        if not line.lstrip().startswith("[") and RESULT_AT_END.search(line):
+            break
+    return "\n".join(lines).strip() + "\n"
+
+
+def _count_games(text: str, username: str) -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "g.pgn").write_text(text, encoding="utf-8")
+        return len(import_games(Path(tmp), username))
+
+
+def _free_name(dest: Path, name: str) -> Path:
+    path, n = dest / name, 2
+    while path.exists():
+        path = dest / f"{Path(name).stem}-{n}{Path(name).suffix}"
+        n += 1
+    return path
+
+
+def add_pasted(text: str, dest: Path, username: str) -> int:
+    """Save pasted games that `username` played in. Returns how many games were added."""
+    n = _count_games(text, username)
+    if n:
+        dest = Path(dest)
+        dest.mkdir(parents=True, exist_ok=True)
+        _free_name(dest, f"added-{datetime.now():%Y-%m-%d-%H%M%S}.pgn").write_text(text, encoding="utf-8")
+    return n
+
+
+def add_files(paths, dest: Path, username: str) -> int:
+    """Copy game files (e.g. dragged onto add-game.bat) that contain games of `username`."""
+    dest = Path(dest)
+    total = 0
+    for p in map(Path, paths):
+        if not p.is_file():
+            print(f"Not found: {p}", file=sys.stderr)
+            continue
+        text = p.read_text(encoding="utf-8", errors="replace")
+        n = _count_games(text, username)
+        if not n:
+            print(f"No games of {username} found in {p.name}; skipped.", file=sys.stderr)
+            continue
+        dest.mkdir(parents=True, exist_ok=True)
+        _free_name(dest, p.name if p.suffix.lower() in EXTENSIONS else p.name + ".pgn").write_text(text, encoding="utf-8")
+        total += n
+    return total
+
+
+def migrate_import_folder(old: Path, dest: Path) -> None:
+    """Older versions used a visible `import` folder; move its games to data/imported."""
+    old = Path(old)
+    if not old.is_dir():
+        return
+    for p in old.iterdir():
+        if p.is_file() and p.suffix.lower() in EXTENSIONS and p.name.lower() != "readme.txt":
+            Path(dest).mkdir(parents=True, exist_ok=True)
+            shutil.move(str(p), str(_free_name(Path(dest), p.name)))
+    readme = old / "README.txt"
+    if readme.exists():
+        readme.unlink()
+    try:
+        old.rmdir()
+    except OSError:
+        pass  # something else is still in there: leave it alone

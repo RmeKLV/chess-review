@@ -15,7 +15,7 @@ from pathlib import Path
 
 from chessreview.analyse import analyse_game
 from chessreview.fetch import fetch_games, user_rating
-from chessreview.imports import import_games
+from chessreview.imports import add_files, add_pasted, import_games, migrate_import_folder, read_pasted_pgn
 from chessreview.report import write_game_page, write_index
 from chessreview.levels import LEVELS, ask_level, benchmark, suggest_level
 from install import engine_path
@@ -125,6 +125,27 @@ def get_username(given: str | None, root: Path, ask=answer) -> str:
     return name
 
 
+PASTE_HELP = """
+Add a game that chess.com doesn't share automatically (for example against a bot).
+On chess.com: open the game, click Share, choose PGN, click Copy.
+Paste it here (right-click or Ctrl+V) and press Enter:
+"""
+NOTHING_ADDED = ("No game was added. Copy the whole PGN text (on chess.com: Share, then PGN, then Copy), "
+                 "and check that your chess.com username is White or Black in it.")
+
+
+def add_games(files: list[str], root: Path, username: str, ask=input) -> int:
+    """add-game.bat: save games from dragged files, or from pasted PGN text. Returns games added."""
+    dest = Path(root) / "data" / "imported"
+    if files:
+        n = add_files(files, dest, username)
+    else:
+        print(PASTE_HELP)
+        n = add_pasted(read_pasted_pgn(ask=ask), dest, username)
+    print(f"Added {n} game{'s' if n != 1 else ''}." if n else NOTHING_ADDED)
+    return n
+
+
 def run(username: str, root: Path, nodes: int, fetch=fetch_games, analyse=analyse_game,
         engine: Path | None = None, last: int | None = None, choose=None, nps: float = DEFAULT_NPS) -> list[Path]:
     """Analyse new games and write the pages.
@@ -140,14 +161,16 @@ def run(username: str, root: Path, nodes: int, fetch=fetch_games, analyse=analys
     analysis_dir.mkdir(parents=True, exist_ok=True)
     engine = engine or engine_path()
 
-    import_dir = root / "import"
-    import_dir.mkdir(exist_ok=True)
+    import_dir = root / "data" / "imported"
+    migrate_import_folder(root / "import", import_dir)
     online = fetch(username, games_dir)
     known = {r.id for r in online}
     imported = [r for r in import_games(import_dir, username) if r.id not in known]
     imported_ids = {r.id for r in imported}
     if imported:
-        print(f"Found {len(imported)} game(s) in the import folder.")
+        print(f"{len(imported)} game(s) you added yourself (bots, other sites).")
+    elif not any(import_dir.glob("*")):
+        print("Tip: to review games against chess.com bots, use add-game.bat (paste the game, or drag its file onto it).")
     recs = sorted(online + imported, key=lambda r: r.end_time)
     pending = []
     analyses = []
@@ -164,7 +187,7 @@ def run(username: str, root: Path, nodes: int, fetch=fetch_games, analyse=analys
     since = cfg.get("since")
     if last is not None:
         latest = recs[-last:] if last > 0 else []
-        todo = [r for r in pending if r in latest]
+        todo = [r for r in pending if r in latest or r.id in imported_ids]
         if latest:
             since = latest[0].end_time if since is None else min(since, latest[0].end_time)
     else:
@@ -204,11 +227,15 @@ def main() -> None:
     ap.add_argument("--level", choices=list(LEVELS), help="how precise the analysis is (remembered)")
     ap.add_argument("--benchmark", action="store_true", help="test this computer's speed again")
     ap.add_argument("--last", type=int, metavar="N", help="analyse your latest N games (can go further back than before)")
+    ap.add_argument("--add", nargs="*", metavar="FILE",
+                    help="add games yourself: paste PGN text, or give .pgn files (add-game.bat does this)")
     ap.add_argument("--no-open", action="store_true", help="don't open the report in the browser")
     args = ap.parse_args()
     if not engine_path().exists():
         sys.exit("Stockfish is not installed yet. Run: python install.py")
     username = get_username(args.username, ROOT)
+    if args.add is not None and not add_games(args.add, ROOT, username):
+        sys.exit(1)
     interactive = sys.stdin.isatty()
     cfg = _load_cfg(ROOT)
     if args.benchmark or not cfg.get("nps"):

@@ -6,6 +6,5 @@ __pycache__/
 .superpowers/
 .pytest_cache/
 config.json
-import/*
-!import/README.txt
+import/
 dev-notes/

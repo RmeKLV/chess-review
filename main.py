@@ -14,6 +14,7 @@ from pathlib import Path
 
 from chessreview.analyse import analyse_game
 from chessreview.fetch import fetch_games
+from chessreview.imports import import_games
 from chessreview.report import write_game_page, write_index
 from chessreview.timing import time_for
 from install import engine_path
@@ -80,8 +81,15 @@ def run(username: str, root: Path, time_per_move: float | None, fetch=fetch_game
     analysis_dir.mkdir(parents=True, exist_ok=True)
     engine = engine or engine_path()
 
-    recs = fetch(username, games_dir)
-    recs = sorted(recs, key=lambda r: r.end_time)
+    import_dir = root / "import"
+    import_dir.mkdir(exist_ok=True)
+    online = fetch(username, games_dir)
+    known = {r.id for r in online}
+    imported = [r for r in import_games(import_dir, username) if r.id not in known]
+    imported_ids = {r.id for r in imported}
+    if imported:
+        print(f"Found {len(imported)} game(s) in the import folder.")
+    recs = sorted(online + imported, key=lambda r: r.end_time)
     pending = []
     analyses = []
     for rec in recs:
@@ -101,8 +109,8 @@ def run(username: str, root: Path, time_per_move: float | None, fetch=fetch_game
         if latest:
             since = latest[0].end_time if since is None else min(since, latest[0].end_time)
     else:
-        if since is not None:
-            pending = [r for r in pending if r.end_time >= since]
+        if since is not None:  # games you import yourself are always analysed
+            pending = [r for r in pending if r.end_time >= since or r.id in imported_ids]
         todo = pending
         if choose and len(pending) > ASK_ABOVE:
             minutes = sum((time_per_move or time_for(r)) * POSITIONS_PER_GAME for r in pending) / 60

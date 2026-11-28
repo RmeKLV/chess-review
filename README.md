@@ -33,6 +33,16 @@ Later runs only analyse new games, so just run `analyse.bat` / `./analyse.sh` ag
 
 **Lots of games?** If more than 20 games haven't been analysed yet, it first asks how many of your latest games to analyse, with a time estimate. Press Enter for 20. Older games you skipped aren't offered again; use `--last N` whenever you want to go further back.
 
+### Games against bots (and other sites)
+
+chess.com doesn't share games against its bots with other programs, so add those yourself:
+
+1. On chess.com, open the game, click **Share**, choose **PGN**, and **Download** it. You can also copy the text into a file ending in `.pgn`.
+2. Put the file in the `import` folder.
+3. Run `analyse.bat` / `./analyse.sh` as usual.
+
+Games from other sites work the same way. One file can hold many games, and your username must match White or Black in the file.
+
 ### Options
 
 | Command | What it does |
@@ -51,6 +61,7 @@ On Mac/Linux, use `./analyse.sh` with the same options.
 - `reports/index.html`: the list of your games. Open it any time.
 - `data/`: your downloaded games and the saved analysis.
 - `engine/`: Stockfish.
+- `import/`: game files you add yourself (bot games, other sites).
 - `config.json`: your username.
 
 ## For developers

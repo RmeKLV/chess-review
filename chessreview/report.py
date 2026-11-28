@@ -17,6 +17,8 @@ DRAWS = {"agreed", "repetition", "stalemate", "insufficient", "50move", "timevsi
 def outcome(result: str) -> str:
     if result == "win":
         return "Won"
+    if result == "unfinished":
+        return "Unfinished"
     return "Draw" if result in DRAWS else "Lost"
 
 

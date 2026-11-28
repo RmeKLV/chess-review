@@ -102,3 +102,18 @@ def test_ask_count_answers():
     prompt = []
     ask_count(300, 600, ask=lambda q: prompt.append(q) or "")
     assert "300 games" in prompt[0] and "about 10 hours" in prompt[0]
+
+
+def test_imported_games_are_analysed_too(tmp_path):
+    from tests.test_imports import BOT_GAME
+    (tmp_path / "import").mkdir()
+    (tmp_path / "import" / "bot.pgn").write_text(BOT_GAME, encoding="utf-8")
+    (tmp_path / "config.json").write_text('{"since": 99999999999}')  # older online games were skipped before
+    seen = []
+    run("exampleuser", tmp_path, 0.1, fetch=lambda u, d: _recs(3), analyse=_fake_analyse(seen), choose=lambda n, m: 1 / 0)
+    assert seen == ["computer-1000000001"]
+
+
+def test_import_folder_is_created(tmp_path):
+    run("me", tmp_path, 0.1, fetch=lambda u, d: [], analyse=_fake_analyse([]))
+    assert (tmp_path / "import").is_dir()

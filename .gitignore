@@ -1,10 +1,11 @@
-engine/
+# Created when you use Chess Review
+config.json
 data/
 reports/
-downloads/
+engine/
+# Build output
+build/dist/
+build/work/
+build/Output/
+build/version_info.txt
 __pycache__/
-.superpowers/
-.pytest_cache/
-config.json
-import/
-dev-notes/

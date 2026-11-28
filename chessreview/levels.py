@@ -11,6 +11,8 @@ from pathlib import Path
 import chess
 import chess.engine
 
+from .engines import open_engine
+
 LEVELS = {"standard": 10_000_000, "deep": 40_000_000, "maximum": 150_000_000}  # positions per move
 DEPTH = {"standard": "~23", "deep": "~27", "maximum": "~33"}  # typical depth reached (measured)
 ORDER = ["standard", "deep", "maximum"]
@@ -35,9 +37,7 @@ def estimate_minutes(level: str, nps: float, positions: int = POSITIONS_PER_GAME
 
 def benchmark(engine_path: Path, seconds_per_position: float = 4.0, progress=None) -> float:
     """Positions per second this computer searches, using all CPU cores (about 12 seconds)."""
-    engine = chess.engine.SimpleEngine.popen_uci(str(engine_path))
-    try:
-        engine.configure({"Threads": os.cpu_count() or 1, "Hash": 1024})
+    with open_engine(engine_path, os.cpu_count() or 1) as engine:
         nodes = secs = 0.0
         for i, fen in enumerate(BENCH_FENS, 1):
             info = engine.analyse(chess.Board(fen), chess.engine.Limit(time=seconds_per_position))
@@ -46,8 +46,6 @@ def benchmark(engine_path: Path, seconds_per_position: float = 4.0, progress=Non
             if progress:
                 progress(i, len(BENCH_FENS))
         return nodes / secs if secs else 0.0
-    finally:
-        engine.quit()
 
 
 def _minutes(m: float) -> str:

@@ -13,15 +13,17 @@ import time
 import webbrowser
 from pathlib import Path
 
+from chessreview import core
 from chessreview.analyse import analyse_game
+from chessreview.paths import app_root
 from chessreview.fetch import fetch_games, user_rating
 from chessreview.imports import add_files, add_pasted, import_games, migrate_import_folder, read_pasted_pgn
 from chessreview.report import write_game_page, write_index
 from chessreview.levels import LEVELS, ask_level, benchmark, suggest_level
 from install import engine_path
 
-ROOT = Path(__file__).resolve().parent
-ANALYSIS_VERSION = 3  # bump when the analysis output changes, so old games are re-analysed
+ROOT = app_root()
+ANALYSIS_VERSION = core.ANALYSIS_VERSION
 ASK_ABOVE = 1  # more new games than this: ask how many of the latest to analyse
 DEFAULT_COUNT = 5  # what Enter means, and what runs without a person to ask
 POSITIONS_PER_GAME = 70  # rough average, for time estimates
@@ -79,13 +81,8 @@ def speed_test(engine, ask=answer, bench=benchmark) -> int:
     return nps
 
 
-def _load_cfg(root: Path) -> dict:
-    p = Path(root) / "config.json"
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
-
-
-def _save_cfg(root: Path, cfg: dict) -> None:
-    (Path(root) / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+_load_cfg = core.load_cfg
+_save_cfg = core.save_cfg
 
 
 def describe_minutes(minutes: float) -> str:
@@ -148,7 +145,7 @@ def add_games(files: list[str], root: Path, username: str, ask=input) -> int:
 
 def run(username: str, root: Path, nodes: int, fetch=fetch_games, analyse=analyse_game,
         engine: Path | None = None, last: int | None = None, choose=None, nps: float = DEFAULT_NPS) -> list[Path]:
-    """Analyse new games and write the pages.
+    """Analyse new games and write the pages (command-line version; the app uses chessreview.core directly).
 
     nodes: engine work per move (the precision level). Games analysed with less work are redone.
     nps: this computer's speed, for time estimates.
@@ -157,67 +154,33 @@ def run(username: str, root: Path, nodes: int, fetch=fetch_games, analyse=analys
     Games skipped that way are remembered and not offered again.
     """
     root = Path(root)
-    games_dir, analysis_dir, reports_dir = root / "data" / "games", root / "data" / "analysis", root / "reports"
-    analysis_dir.mkdir(parents=True, exist_ok=True)
-    engine = engine or engine_path()
-
-    import_dir = root / "data" / "imported"
-    migrate_import_folder(root / "import", import_dir)
-    online = fetch(username, games_dir)
-    known = {r.id for r in online}
-    imported = [r for r in import_games(import_dir, username) if r.id not in known]
-    imported_ids = {r.id for r in imported}
-    if imported:
-        print(f"{len(imported)} game(s) you added yourself (bots, other sites).")
-    elif not any(import_dir.glob("*")):
+    col = core.collect(root, username, nodes, fetch=fetch)
+    if col.imported_ids:
+        print(f"{len(col.imported_ids)} game(s) you added yourself (bots, other sites).")
+    elif not any(core.import_dir(root).glob("*")):
         print("Tip: to review games against chess.com bots, use add-game.bat (paste the game, or drag its file onto it).")
-    recs = sorted(online + imported, key=lambda r: r.end_time)
-    pending = []
-    analyses = []
-    for rec in recs:
-        p = analysis_dir / f"{rec.id}.json"
-        if p.exists():
-            a = json.loads(p.read_text(encoding="utf-8"))
-            if a.get("version") == ANALYSIS_VERSION and a.get("nodes", 0) >= nodes:
-                analyses.append(a)
-                continue
-        pending.append(rec)
-
-    cfg = _load_cfg(root)
-    since = cfg.get("since")
     if last is not None:
-        latest = recs[-last:] if last > 0 else []
-        todo = [r for r in pending if r in latest or r.id in imported_ids]
-        if latest:
-            since = latest[0].end_time if since is None else min(since, latest[0].end_time)
+        todo = core.select(col, root, last=last)
     else:
-        if since is not None:  # games you import yourself are always analysed
-            pending = [r for r in pending if r.end_time >= since or r.id in imported_ids]
-        todo = pending
-        if choose and len(pending) > ASK_ABOVE:
-            minutes = len(pending) * nodes * POSITIONS_PER_GAME / nps / 60
-            k = choose(len(pending), minutes)
-            todo = pending[-k:] if k > 0 else []
-            if todo and len(todo) < len(pending):
-                since = todo[0].end_time
-    if since != cfg.get("since") and since is not None:
-        cfg["since"] = since
-        _save_cfg(root, cfg)
-    print(f"{len(recs)} games, {len(todo)} to analyse now.")
+        count = None
+        if choose and len(col.pending) > ASK_ABOVE:
+            count = choose(len(col.pending), core.estimate_minutes(len(col.pending), nodes, nps))
+        todo = core.select(col, root, count=count)
+    print(f"{len(col.recs)} games, {len(todo)} to analyse now.")
 
-    for i, rec in enumerate(todo, 1):
+    bar = {}
+
+    def on_game(i, n, rec):
         opp = rec.black if rec.user_color == "white" else rec.white
-        print(f"Analysing {i}/{len(todo)}: vs {opp} ({rec.time_class})...", flush=True)
-        t = time.time()
-        a = analyse(rec, engine, nodes, progress=_printer("positions"))
-        a["version"] = ANALYSIS_VERSION
-        a["nodes"] = nodes
-        (analysis_dir / f"{rec.id}.json").write_text(json.dumps(a), encoding="utf-8")
-        analyses.append(a)
-        print(f"  done in {time.time() - t:.0f}s", flush=True)
+        print(f"Analysing {i}/{n}: vs {opp} ({rec.time_class})...", flush=True)
+        bar["show"] = _printer("positions")
 
-    pages = [write_game_page(a, reports_dir) for a in analyses]
-    pages.append(write_index(analyses, reports_dir))
+    analyses = col.analyses + core.analyse_games(
+        todo, root, nodes, engine or engine_path(), analyse=analyse,
+        on_game=on_game, on_progress=lambda d, t: bar["show"](d, t),
+        on_done=lambda i, n, rec, secs: print(f"  done in {secs:.0f}s", flush=True))
+    pages = [root / "reports" / f"game_{a['id']}.html" for a in analyses]
+    pages.append(core.write_pages(root, analyses))
     return pages
 
 

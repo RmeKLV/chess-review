@@ -1,0 +1,269 @@
+"""What the app's buttons call (exposed to the page through pywebview's js_api).
+
+Every method returns plain JSON-able data and never raises to the page: problems come back as
+{"ok": False, "error": "..."}. Long jobs (engine download, speed test, analysis) run on one worker
+thread and report through notify(name, data):
+  progress  {job, done, total, label, seconds_left}
+  game      {i, total, opponent, type}            (analysis only)
+  finished  {job, ok, error?, ...}
+"""
+from __future__ import annotations
+
+import functools
+import json
+import os
+import threading
+import time
+from pathlib import Path
+
+from .. import DONATE_URL, __version__, core, engines
+from ..analyse import analyse_game
+from ..fetch import fetch_games, player_exists, user_rating
+from ..imports import add_files as _add_files, add_pasted as _add_pasted
+from ..levels import DEPTH, LEVELS, ORDER, benchmark, estimate_minutes, suggest_level
+from ..report import _counts, _date, _opponent, outcome, write_game_page
+
+DEFAULT_NPS = 2_000_000
+NOTHING_ADDED = ("No game was added. Copy the whole PGN text (on chess.com: Share, then PGN, then Copy), "
+                 "and check that your chess.com username is White or Black in it.")
+
+
+def _safe(method):
+    """Page-facing methods never raise: an unexpected problem comes back as an error message."""
+    @functools.wraps(method)
+    def wrapper(*args, **kwargs):
+        try:
+            return method(*args, **kwargs)
+        except Exception as e:
+            return {"ok": False, "error": f"Something went wrong: {e}"}
+    return wrapper
+
+
+class _SafeMethods(type):
+    def __new__(mcs, name, bases, ns):
+        for key, value in list(ns.items()):
+            if callable(value) and not key.startswith("_") and key != "wait":
+                ns[key] = _safe(value)
+        return super().__new__(mcs, name, bases, ns)
+
+
+class Api(metaclass=_SafeMethods):
+    def __init__(self, root: Path, notify, fetch=fetch_games, analyse=analyse_game, bench=benchmark,
+                 download=None, exists=player_exists, rating=user_rating):
+        from install import download_engine  # the installer module also works without the app
+        self._root = Path(root)
+        self._notify = notify
+        self._fetch, self._analyse, self._bench = fetch, analyse, bench
+        self._download = download or download_engine
+        self._exists, self._rating = exists, rating
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+
+    # ---------- helpers ----------
+    def _cfg(self) -> dict:
+        return core.load_cfg(self._root)
+
+    def _save(self, **changes) -> None:
+        cfg = self._cfg()
+        cfg.update(changes)
+        core.save_cfg(self._root, cfg)
+
+    def _engine(self) -> Path:
+        from install import engine_path
+        return engine_path(self._root)
+
+    def _nodes(self) -> int:
+        return LEVELS.get(self._cfg().get("level"), LEVELS["deep"])
+
+    def _progress(self, job: str, label: str):
+        start = time.time()
+
+        def report(done, total):
+            elapsed = time.time() - start
+            left = elapsed / done * (total - done) if done else None
+            self._notify("progress", {"job": job, "done": done, "total": total, "label": label,
+                                      "seconds_left": None if left is None else round(left)})
+        return report
+
+    def _start(self, job: str, work) -> dict:
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return {"ok": False, "error": "Busy with another task. Wait for it to finish, or press Stop."}
+            self._stop.clear()
+
+            def target():
+                try:
+                    result = work() or {}
+                    self._notify("finished", {"job": job, "ok": True, **result})
+                except Exception as e:  # shown to the user, never crashes the app
+                    self._notify("finished", {"job": job, "ok": False, "error": str(e)})
+
+            self._thread = threading.Thread(target=target, name=f"job-{job}", daemon=True)
+            self._thread.start()
+        return {"ok": True}
+
+    def wait(self, timeout: float | None = None) -> None:
+        t = self._thread
+        if t:
+            t.join(timeout)
+
+    # ---------- state ----------
+    def state(self) -> dict:
+        cfg = self._cfg()
+        nps = cfg.get("nps") or DEFAULT_NPS
+        suggested = suggest_level(cfg.get("rating"))
+        return {
+            "version": __version__,
+            "donate_url": DONATE_URL,
+            "username": cfg.get("username"),
+            "rating": cfg.get("rating"),
+            "engine": self._engine().exists(),
+            "nps": cfg.get("nps"),
+            "level": cfg.get("level") if cfg.get("level") in LEVELS else None,
+            "levels": [{"name": n, "depth": DEPTH[n], "minutes": round(estimate_minutes(n, nps), 1),
+                        "suggested": n == suggested} for n in ORDER],
+            "busy": bool(self._thread and self._thread.is_alive()),
+            "data_folder": str(self._root / "data"),
+        }
+
+    def set_username(self, name: str) -> dict:
+        name = (name or "").strip()
+        if not name:
+            return {"ok": False, "error": "Type your chess.com username."}
+        found = self._exists(name)
+        if found is None:
+            return {"ok": False, "error": "Couldn't reach chess.com. Check your internet connection and try again."}
+        if not found:
+            return {"ok": False, "error": f"\"{name}\" was not found on chess.com. Check the spelling."}
+        cfg = self._cfg()
+        if (cfg.get("username") or "").lower() != name.lower():
+            cfg.pop("since", None)  # a different player: start fresh
+        cfg["username"] = name
+        cfg["rating"] = self._rating(name)
+        core.save_cfg(self._root, cfg)
+        return {"ok": True, "rating": cfg["rating"]}
+
+    def set_level(self, name: str) -> dict:
+        if name not in LEVELS:
+            return {"ok": False, "error": "Unknown level."}
+        self._save(level=name)
+        return {"ok": True}
+
+    # ---------- jobs ----------
+    def download_engine(self) -> dict:
+        def work():
+            self._download(self._root, progress=self._progress("engine", "MB"))
+            return {}
+        return self._start("engine", work)
+
+    def speed_test(self) -> dict:
+        def work():
+            nps = round(self._bench(self._engine(), progress=self._progress("speed", "tests")))
+            self._save(nps=nps)
+            return {"nps": nps}
+        return self._start("speed", work)
+
+    def new_games(self) -> dict:
+        cfg = self._cfg()
+        if not cfg.get("username"):
+            return {"count": 0, "minutes": 0, "offline": False}
+        col = core.collect(self._root, cfg["username"], self._nodes(), fetch=self._fetch)
+        n = len(col.pending)
+        from .. import fetch as fetch_module
+        return {"count": n, "offline": fetch_module.LAST_ERROR is not None, "minutes": round(core.estimate_minutes(n, self._nodes(), cfg.get("nps") or DEFAULT_NPS), 1),
+                "minutes_each": round(core.estimate_minutes(1, self._nodes(), cfg.get("nps") or DEFAULT_NPS), 1)}
+
+    def analyse(self, count: int | None = None, only_added: bool = False) -> dict:
+        """count: the latest N new games (None = all). only_added: just games added with Add game."""
+        def work():
+            cfg = self._cfg()
+            nodes = self._nodes()
+            col = core.collect(self._root, cfg["username"], nodes, fetch=self._fetch)
+            if only_added:
+                todo = [r for r in col.unanalysed if r.id in col.imported_ids]
+            else:
+                todo = core.select(col, self._root, count=count)
+            report = {}
+
+            def on_game(i, n, rec):
+                report["fn"] = self._progress("analyse", "positions")
+                self._notify("game", {"i": i, "total": n, "opponent": _opponent_of(rec), "type": rec.time_class})
+
+            done = []
+            stopped = False
+            try:
+                core.analyse_games(todo, self._root, nodes, self._engine(), analyse=self._analyse,
+                                   on_game=on_game, on_progress=lambda d, t: report["fn"](d, t),
+                                   on_done=lambda i, n, rec, s: done.append(rec.id), stop=self._stop.is_set)
+            except core.Stopped:
+                stopped = True
+            core.write_pages(self._root, self._all_analyses())
+            return {"analysed": len(done), "stopped": stopped}
+        return self._start("analyse", work)
+
+    def stop(self) -> dict:
+        """Stop the running job now: finished games stay saved, the current one is dropped."""
+        self._stop.set()
+        engines.close_all()
+        return {"ok": True}
+
+    def _all_analyses(self) -> list[dict]:
+        d = self._root / "data" / "analysis"
+        out = []
+        for p in d.glob("*.json") if d.is_dir() else []:
+            a = core.read_json(p)
+            if isinstance(a, dict) and a.get("version") == core.ANALYSIS_VERSION:
+                out.append(a)
+        return out
+
+    # ---------- the game list ----------
+    def games(self) -> list[dict]:
+        rows = []
+        reports = self._root / "reports"
+        for a in sorted(self._all_analyses(), key=lambda a: a["end_time"], reverse=True):
+            page = reports / f"game_{a['id']}.html"
+            if not page.exists():
+                write_game_page(a, reports)
+            c = _counts(a)
+            rows.append({"id": a["id"], "date": _date(a), "opponent": _opponent(a), "color": a["user_color"],
+                         "type": a["time_class"], "outcome": outcome(a["result"]), "result": a["result"],
+                         "moves": len(a["moves"]) // 2 + len(a["moves"]) % 2, "blunders": c["blunder"],
+                         "mistakes": c["mistake"], "inaccuracies": c["inaccuracy"],
+                         "url": f"/reports/game_{a['id']}.html"})
+        return rows
+
+    def overview(self) -> dict:
+        rows = self.games()
+        n = len(rows)
+        outcomes = [r["outcome"] for r in rows]
+        return {"games": n, "won": outcomes.count("Won"), "drawn": outcomes.count("Draw"),
+                "lost": outcomes.count("Lost"),
+                "blunders_per_game": round(sum(r["blunders"] for r in rows) / n, 1) if n else 0}
+
+    # ---------- adding games ----------
+    def add_pasted(self, text: str) -> dict:
+        user = self._cfg().get("username") or ""
+        n = _add_pasted(text or "", core.import_dir(self._root), user)
+        return {"ok": n > 0, "added": n, "message": f"Added {n} game{'s' if n != 1 else ''}." if n else NOTHING_ADDED}
+
+    def add_files(self, paths: list[str]) -> dict:
+        user = self._cfg().get("username") or ""
+        n = _add_files(paths or [], core.import_dir(self._root), user)
+        return {"ok": n > 0, "added": n, "message": f"Added {n} game{'s' if n != 1 else ''}." if n else NOTHING_ADDED}
+
+    def open_donate(self) -> dict:
+        """Open the Ko-fi page in the normal web browser (only this one fixed address)."""
+        import webbrowser
+        webbrowser.open(DONATE_URL)
+        return {"ok": True}
+
+    def open_data_folder(self) -> dict:
+        folder = self._root / "data"
+        folder.mkdir(parents=True, exist_ok=True)
+        os.startfile(folder)  # Windows only, like the app
+        return {"ok": True}
+
+
+def _opponent_of(rec) -> str:
+    return rec.black if rec.user_color == "white" else rec.white

@@ -9,11 +9,16 @@ import chess
 import chess.engine
 import chess.pgn
 
+from .engines import open_engine
 from .fetch import GameRecord
 from .grading import MATE_SCORE, grade, score_to_cp
 from .labels import label_move
 
 GRAPH_CLAMP = 1000
+
+
+class Stopped(Exception):
+    """The user stopped the analysis; the current game is not finished."""
 PV_LEN = 6
 
 
@@ -41,7 +46,8 @@ def _pv_san(board: chess.Board, pv: list[chess.Move]) -> list[str]:
     return out
 
 
-def analyse_game(rec: GameRecord, engine_path: Path, nodes: int = 40_000_000, progress=None) -> dict:
+def analyse_game(rec: GameRecord, engine_path: Path, nodes: int = 40_000_000, progress=None,
+                 stop=None) -> dict:
     """Analyse every position with a fixed amount of work (`nodes` positions searched per move)."""
     game = chess.pgn.read_game(io.StringIO(rec.pgn))
     board = game.board() if game else chess.Board()
@@ -57,22 +63,25 @@ def analyse_game(rec: GameRecord, engine_path: Path, nodes: int = 40_000_000, pr
     scores: list[chess.engine.PovScore] = []
     pvs: list[list[chess.Move]] = []
     if played:
-        engine = chess.engine.SimpleEngine.popen_uci(str(engine_path))
-        try:
-            engine.configure({"Threads": os.cpu_count() or 1, "Hash": 1024})
+        with open_engine(engine_path, os.cpu_count() or 1) as engine:
             for b in boards:
+                if stop and stop():
+                    raise Stopped()
                 term = _terminal_score(b)
                 if term is not None:
                     scores.append(term)
                     pvs.append([])
                 else:
-                    info = engine.analyse(b, chess.engine.Limit(nodes=nodes))
+                    try:
+                        info = engine.analyse(b, chess.engine.Limit(nodes=nodes))
+                    except chess.engine.EngineTerminatedError:
+                        if stop and stop():  # Stop pressed: the engine was shut down mid-search
+                            raise Stopped() from None
+                        raise
                     scores.append(info["score"])
                     pvs.append(info.get("pv", []))
                 if progress:
                     progress(len(scores), len(boards))
-        finally:
-            engine.quit()
 
     user = chess.WHITE if rec.user_color == "white" else chess.BLACK
     moves = []

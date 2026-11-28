@@ -75,6 +75,16 @@ h2 { font-size:15px; margin:0 0 10px; }
 .m.blunder { color:var(--blunder); font-weight:700; } .m.mistake { color:var(--mistake); font-weight:700; } .m.inaccuracy { color:var(--inaccuracy); font-weight:600; }
 .side > .card + .card { margin-top:14px; }
 .hint { color:var(--muted); font-size:12px; margin-top:8px; }
+/* Slim scrollbars that follow light/dark */
+:root { color-scheme:light; }
+:root[data-theme="dark"] { color-scheme:dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme:dark; } }
+* { scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
+::-webkit-scrollbar { width:10px; height:10px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--line); border-radius:10px; border:2px solid transparent; background-clip:padding-box; }
+::-webkit-scrollbar-thumb:hover { background:var(--muted); background-clip:padding-box; }
+::-webkit-scrollbar-corner { background:transparent; }
 </style>
 <script>
 // Light/dark: the saved choice wins, otherwise follow the system setting.
@@ -121,6 +131,8 @@ function setThemeIcon() { const b = document.getElementById("theme");
 <p class="hint">Pieces: Cardinal by sadsnake1 (Lichess), CC BY-NC-SA 4.0.</p>
 </main>
 <script>
+// Inside the Windows app the pages are served from /reports/: "All games" goes back to the app.
+if (location.pathname.startsWith("/reports/")) document.querySelector("a.back").href = "/ui/index.html";
 const GAME = __GAME_JSON__;
 const CONFIG = { orientation: "__ORIENTATION__" };
 const OUTCOME = "__OUTCOME__";

@@ -38,6 +38,16 @@ a { color:inherit; font-weight:600; text-decoration:none; }
 .res.won { color:var(--win); } .res.lost { color:var(--loss); }
 td.n { text-align:center; font-variant-numeric:tabular-nums; font-weight:600; }
 .blunder { color:var(--blunder); } .mistake { color:var(--mistake); } .inaccuracy { color:var(--inaccuracy); }
+/* Slim scrollbars that follow light/dark */
+:root { color-scheme:light; }
+:root[data-theme="dark"] { color-scheme:dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme:dark; } }
+* { scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
+::-webkit-scrollbar { width:10px; height:10px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--line); border-radius:10px; border:2px solid transparent; background-clip:padding-box; }
+::-webkit-scrollbar-thumb:hover { background:var(--muted); background-clip:padding-box; }
+::-webkit-scrollbar-corner { background:transparent; }
 </style>
 <script>
 // Light/dark: the saved choice wins, otherwise follow the system setting.

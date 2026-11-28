@@ -1,0 +1,77 @@
+"""Chess Review for Windows: opens the app window.
+
+Run from source with `python app.py`; the installed app runs the same code (packaged with PyInstaller).
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+import webview
+
+from chessreview import engines
+from chessreview.app import server
+from chessreview.app.api import Api
+from chessreview.paths import app_root
+
+UI_DIR = Path(__file__).resolve().parent / "chessreview" / "app" / "ui"
+
+
+def dev(root: Path) -> None:
+    """Developer mode: no window; serve the UI to a normal browser (http://127.0.0.1:<port>/ui/index.html?dev)."""
+    events: list = []
+    api = Api(root, lambda name, data: events.append([name, data]))
+    url, stop_server = server.start(root, UI_DIR, port=0, dev_api=api, dev_events=events)
+    print(f"Developer mode: open {url}/ui/index.html?dev   (Ctrl+C to stop)", flush=True)
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        api.stop()
+        engines.close_all()
+        stop_server()
+
+
+def main() -> None:
+    root = app_root()
+    if "--root" in sys.argv:  # for testing: use another app folder
+        root = Path(sys.argv[sys.argv.index("--root") + 1])
+    if "--dev" in sys.argv:
+        return dev(Path(sys.argv[sys.argv.index("--dev") + 1]) if len(sys.argv) > sys.argv.index("--dev") + 1 else root)
+    holder: dict = {}
+
+    def notify(name: str, data: dict) -> None:
+        window = holder.get("window")
+        if window is None:
+            return
+        try:
+            window.evaluate_js(f"window.onAppEvent({json.dumps(name)}, {json.dumps(data)})")
+        except Exception:
+            pass  # the window is closing
+
+    api = Api(root, notify)
+    ui_dir = UI_DIR if UI_DIR.is_dir() else Path(__file__).resolve().parent / "ui"
+    url, stop_server = server.start(root, ui_dir)
+    window = webview.create_window("Chess Review", url + "/ui/index.html", js_api=api,
+                                   width=1200, height=840, min_size=(900, 640), background_color="#f6f5f2")
+    holder["window"] = window
+
+    def on_closing():
+        holder.pop("window", None)
+        api.stop()  # also shuts down any running Stockfish right away
+        api.wait(10)
+
+    window.events.closing += on_closing
+    try:
+        webview.start(private_mode=False, storage_path=str(root / "data" / "webview"))
+    finally:
+        engines.close_all()
+        stop_server()
+
+
+if __name__ == "__main__":
+    main()

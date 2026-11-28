@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 USER_AGENT = "chess-review-tool"
 API = "https://api.chess.com/pub/player/{u}/games/archives"
 STATS = "https://api.chess.com/pub/player/{u}/stats"
+LAST_ERROR: str | None = None  # why the last download failed (None = it worked)
 
 
 @dataclass
@@ -57,6 +58,17 @@ def _record(g: dict, username: str) -> GameRecord | None:
     )
 
 
+def player_exists(username: str, http_get=urlopen_json) -> bool | None:
+    """True/False if chess.com knows this player; None if chess.com couldn't be reached."""
+    try:
+        http_get(f"https://api.chess.com/pub/player/{username.strip().lower()}")
+        return True
+    except HTTPError as e:
+        return False if e.code in (404, 410) else None
+    except (URLError, TimeoutError, OSError, ValueError):
+        return None
+
+
 def user_rating(username: str, http_get=urlopen_json) -> int | None:
     """The player's highest current chess.com rating (rapid, blitz, bullet or daily), or None."""
     try:
@@ -73,7 +85,10 @@ def load_cached(cache_dir: Path) -> list[GameRecord]:
     for p in cache_dir.glob("*.json"):
         if p.name.startswith("_"):
             continue
-        recs.append(GameRecord(**json.loads(p.read_text(encoding="utf-8"))))
+        try:
+            recs.append(GameRecord(**json.loads(p.read_text(encoding="utf-8"))))
+        except (ValueError, TypeError, UnicodeDecodeError):
+            continue  # a damaged cache file: it's downloaded again next time
     return sorted(recs, key=lambda r: r.end_time)
 
 
@@ -83,6 +98,8 @@ def fetch_games(username: str, cache_dir: Path, http_get=urlopen_json) -> list[G
     Months already fetched are skipped, except the two newest, which may still be growing.
     Network failures are reported as a warning; cached games are still returned.
     """
+    global LAST_ERROR
+    LAST_ERROR = None
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     months_file = cache_dir / "_months.json"
@@ -100,5 +117,6 @@ def fetch_games(username: str, cache_dir: Path, http_get=urlopen_json) -> list[G
             done.add(url)
         months_file.write_text(json.dumps(sorted(done)))
     except (URLError, HTTPError, TimeoutError, OSError, KeyError, ValueError) as e:
+        LAST_ERROR = str(e)
         print(f"Warning: could not download games ({e}); using cached games.", file=sys.stderr)
     return load_cached(cache_dir)

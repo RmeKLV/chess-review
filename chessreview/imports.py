@@ -30,6 +30,12 @@ def _game_id(game: chess.pgn.Game, pgn_text: str) -> str:
     return "pgn-" + hashlib.sha1(pgn_text.encode("utf-8")).hexdigest()[:12]
 
 
+def _safe_id(raw: str, pgn_text: str) -> str:
+    """Game ids become file names: only letters, digits and '-' are allowed."""
+    safe = re.sub(r"[^A-Za-z0-9-]", "", raw)
+    return safe or "pgn-" + hashlib.sha1(pgn_text.encode("utf-8")).hexdigest()[:12]
+
+
 def _end_time(h: chess.pgn.Headers) -> int:
     date = h.get("EndDate") or h.get("UTCDate") or h.get("Date") or ""
     clock = h.get("EndTime") or h.get("UTCTime") or "12:00:00"
@@ -83,7 +89,7 @@ def import_games(folder: Path, username: str) -> list[GameRecord]:
             opponent = black if color == "white" else white
             is_bot = "bot" in h.get("Event", "").lower() or opponent.upper().endswith("-BOT")
             recs.append(GameRecord(
-                id=_game_id(game, text),
+                id=_safe_id(_game_id(game, text), text),
                 pgn=text,
                 user_color=color,
                 time_class="vs bot" if is_bot else "imported",

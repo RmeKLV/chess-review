@@ -15,10 +15,12 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from chessreview.paths import app_root
+
 ROOT = Path(__file__).resolve().parent
-ENGINE_DIR = ROOT / "engine"
 RELEASES = "https://api.github.com/repos/official-stockfish/Stockfish/releases/latest"
 UA = {"User-Agent": "chess-review-tool"}
 
@@ -30,8 +32,12 @@ ARCH_KEYS = {
 RISKY = ("avx512", "vnni", "bmi2", "avxvnni")  # builds that crash on many older CPUs
 
 
-def engine_path() -> Path:
-    return ENGINE_DIR / ("stockfish.exe" if platform.system() == "Windows" else "stockfish")
+class DownloadError(Exception):
+    """The engine could not be downloaded; the message says why in plain words."""
+
+
+def engine_path(root: Path | None = None) -> Path:
+    return Path(root or app_root()) / "engine" / ("stockfish.exe" if platform.system() == "Windows" else "stockfish")
 
 
 def pick_asset(names: list[str], system: str, machine: str) -> str | None:
@@ -61,35 +67,64 @@ def _ensure_python_packages() -> None:
     subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "-r", str(ROOT / "requirements.txt")])
 
 
-def _download_engine() -> None:
-    target = engine_path()
-    print("Finding the latest official Stockfish release...")
-    with urlopen(Request(RELEASES, headers=UA), timeout=30) as r:
-        release = json.load(r)
-    assets = {a["name"]: a["browser_download_url"] for a in release["assets"]}
-    name = pick_asset(list(assets), platform.system(), platform.machine())
-    if not name:
-        sys.exit(f"No Stockfish download found for {platform.system()} {platform.machine()}. "
-                 f"Download it from https://stockfishchess.org/download/ and put it at {target}.")
-    print(f"Downloading {name} ({release['tag_name']})...")
-    with urlopen(Request(assets[name], headers=UA), timeout=300) as r:
-        data = r.read()
+def download_engine(root: Path | None = None, progress=None) -> Path:
+    """Download the official Stockfish for this computer into <root>/engine.
+
+    progress(bytes_done, bytes_total) is called while downloading. Raises DownloadError.
+    """
+    target = engine_path(root)
+    try:
+        with urlopen(Request(RELEASES, headers=UA), timeout=30) as r:
+            release = json.load(r)
+        assets = {a["name"]: a["browser_download_url"] for a in release["assets"]}
+        name = pick_asset(list(assets), platform.system(), platform.machine())
+        if not name:
+            raise DownloadError(f"No Stockfish download found for {platform.system()} {platform.machine()}. "
+                                f"Get it from https://stockfishchess.org/download/ and put it at {target}.")
+        with urlopen(Request(assets[name], headers=UA), timeout=300) as r:
+            total = int(r.headers.get("Content-Length") or 0)
+            buf = io.BytesIO()
+            while True:
+                chunk = r.read(256 * 1024)
+                if not chunk:
+                    break
+                buf.write(chunk)
+                if progress:
+                    progress(buf.tell(), total or buf.tell())
+        data = buf.getvalue()
+    except DownloadError:
+        raise
+    except (URLError, HTTPError, TimeoutError, OSError, ValueError, KeyError) as e:
+        raise DownloadError("Couldn't download Stockfish. Check your internet connection and try again. "
+                            f"({e})") from e
     with tempfile.TemporaryDirectory() as tmp:
-        if name.endswith(".zip"):
-            zipfile.ZipFile(io.BytesIO(data)).extractall(tmp)
-        else:
-            with tarfile.open(fileobj=io.BytesIO(data)) as t:
-                try:
-                    t.extractall(tmp, filter="data")
-                except TypeError:  # Python without extraction filters
-                    t.extractall(tmp)
+        try:
+            if name.endswith(".zip"):
+                zipfile.ZipFile(io.BytesIO(data)).extractall(tmp)
+            else:
+                with tarfile.open(fileobj=io.BytesIO(data)) as t:
+                    try:
+                        t.extractall(tmp, filter="data")
+                    except TypeError:  # Python without extraction filters
+                        t.extractall(tmp)
+        except (zipfile.BadZipFile, tarfile.TarError) as e:
+            raise DownloadError(f"The Stockfish download was damaged. Please try again. ({e})") from e
         exes = [p for p in Path(tmp).rglob("stockfish*") if p.is_file() and p.suffix in ("", ".exe")]
         if not exes:
-            sys.exit("The Stockfish download did not contain the engine. Please report this.")
-        ENGINE_DIR.mkdir(exist_ok=True)
+            raise DownloadError("The Stockfish download did not contain the engine. Please report this.")
+        target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(max(exes, key=lambda p: p.stat().st_size), target)
     target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    print(f"Stockfish installed at {target}")
+    return target
+
+
+def _download_engine() -> None:
+    print("Downloading the official Stockfish engine...")
+    try:
+        path = download_engine(progress=lambda d, t: print(f"\r  {d / 1e6:5.1f} / {t / 1e6:.1f} MB", end="", flush=True))
+    except DownloadError as e:
+        sys.exit(f"\n{e}")
+    print(f"\nStockfish installed at {path}")
 
 
 def main() -> None:

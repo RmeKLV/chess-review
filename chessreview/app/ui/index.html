@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Review</title>
+<link rel="stylesheet" href="app.css">
+<script>
+try { const t = localStorage.getItem("chess-review-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="icon.png" alt=""><span>Chess Review</span></div>
+  <div class="spacer"></div>
+  <span class="chip" id="who" hidden></span>
+  <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings" hidden>&#x2699;</button>
+  <button class="icon-btn" id="themeBtn" title="Light or dark" aria-label="Switch light or dark mode"></button>
+</header>
+
+<main>
+  <!-- First start -->
+  <section id="wizard" hidden>
+    <div class="wizard">
+      <div class="steps"><span></span><span></span><span></span><span></span><span></span></div>
+
+      <div class="card" data-step="welcome">
+        <h1>Welcome to Chess Review</h1>
+        <p>Free, deep review of your chess.com games, on your own computer. Stockfish checks every move and shows your blunders, mistakes and missed chances, with the best move and how it would have played out.</p>
+        <p class="muted">Setup takes about a minute: your username, a one-time engine download, a quick speed test, and how precise you want the analysis.</p>
+        <button class="btn primary" data-next="user">Get started</button>
+      </div>
+
+      <div class="card" data-step="user" hidden>
+        <h1>Your chess.com username</h1>
+        <p>The one you play with on chess.com. Your public games are downloaded from chess.com; nothing is uploaded.</p>
+        <div class="row"><input type="text" id="username" placeholder="e.g. MagnusCarlsen" autocomplete="off" spellcheck="false">
+          <button class="btn primary" id="userNext">Continue</button></div>
+        <div class="error" id="userError"></div>
+      </div>
+
+      <div class="card" data-step="engine" hidden>
+        <h1>Download the chess engine</h1>
+        <p>Chess Review uses <b>Stockfish</b>, the strongest chess engine in the world (free and open source). It's downloaded once from its official site, about 80 MB.</p>
+        <div id="engineProgress" hidden><div class="bar"><div></div></div><div class="progress-text"></div></div>
+        <div class="error" id="engineError"></div>
+        <button class="btn primary" id="engineBtn">Download Stockfish</button>
+      </div>
+
+      <div class="card" data-step="speed" hidden>
+        <h1>Quick speed test</h1>
+        <p>A one-time test (about 12 seconds) of how fast your computer analyses, so Chess Review can tell you how long things take.</p>
+        <div class="warn">It works your processor at full power. <b>Keep this window in front and don't use other programs until it's done</b>; Windows slows down programs running in the background, which would make the result too low.</div>
+        <div id="speedProgress" hidden><div class="bar"><div></div></div><div class="progress-text"></div></div>
+        <div class="error" id="speedError"></div>
+        <button class="btn primary" id="speedBtn">Start speed test</button>
+      </div>
+
+      <div class="card" data-step="level" hidden>
+        <h1>How precise should the analysis be?</h1>
+        <p class="muted" id="levelIntro"></p>
+        <div class="levels" id="levelCards"></div>
+        <button class="btn primary" id="levelNext">Finish setup</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Home -->
+  <section id="home" hidden>
+    <div class="stats">
+      <div class="card stat"><b id="stGames">0</b><span class="muted">games reviewed</span></div>
+      <div class="card stat"><b><span class="won" id="stWon">0</span> / <span id="stDrawn">0</span> / <span class="lost" id="stLost">0</span></b><span class="muted">won / drawn / lost</span></div>
+      <div class="card stat"><b class="blunder" id="stBlunders">0</b><span class="muted">blunders per game</span></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="analyseBtn">&#x25B6; Analyse new games <span class="badge" id="newCount">…</span></button>
+      <button class="btn" id="addBtn">+ Add game</button>
+    </div>
+    <div class="card" id="job" hidden>
+      <div class="row"><b id="jobTitle"></b><button class="btn danger" id="stopBtn">Stop</button></div>
+      <div class="bar"><div></div></div>
+      <div class="progress-text" id="jobText"></div>
+    </div>
+    <div class="card table-card">
+      <table>
+        <thead><tr><th>Date</th><th>Game</th><th class="opt">You</th><th class="opt">Type</th><th>Result</th><th class="opt n">Moves</th>
+          <th class="n blunder" title="Blunders">??</th><th class="n mistake" title="Mistakes">?</th><th class="n inaccuracy" title="Inaccuracies">?!</th></tr></thead>
+        <tbody id="games"></tbody>
+      </table>
+      <div class="empty" id="noGames" hidden>No games reviewed yet. Press <b>Analyse new games</b> to start.</div>
+    </div>
+    <p class="support">Chess Review is free. If it helps your chess, <a href="#" data-donate>&#x2665; buy me a coffee</a>.</p>
+  </section>
+</main>
+
+<!-- How many games -->
+<div class="overlay" id="countDialog" hidden><div class="dialog">
+  <h2>How many games?</h2>
+  <p id="countText"></p>
+  <div class="row"><span>Analyse the latest</span><input type="text" class="num" id="countInput" inputmode="numeric"><span>games</span>
+    <button class="btn" id="countAll">All</button></div>
+  <p class="muted" id="countEstimate"></p>
+  <div class="row end"><button class="btn" data-close>Cancel</button><button class="btn primary" id="countGo">Analyse</button></div>
+</div></div>
+
+<!-- Add game -->
+<div class="overlay" id="addDialog" hidden><div class="dialog">
+  <h2>Add a game</h2>
+  <p class="muted">For games chess.com doesn't share automatically, like games against bots. On chess.com open the game, click <b>Share</b>, choose <b>PGN</b> and click <b>Copy</b>, then paste it here.</p>
+  <textarea id="pgnText" placeholder="Paste the game here (Ctrl+V)"></textarea>
+  <div class="drop" id="drop">or drop a .pgn file here, or <a href="#" id="pickFile">choose a file</a></div>
+  <input type="file" id="fileInput" accept=".pgn,.txt" multiple hidden>
+  <div class="error" id="addError"></div>
+  <div class="row end"><button class="btn" data-close>Cancel</button><button class="btn primary" id="addGo">Add and analyse</button></div>
+</div></div>
+
+<!-- Settings -->
+<div class="overlay" id="settingsDialog" hidden><div class="dialog">
+  <h2>Settings</h2>
+  <div class="settings-section">
+    <b>chess.com username</b>
+    <div class="row" style="margin-top:8px"><input type="text" id="setUser" spellcheck="false"><button class="btn" id="setUserGo">Save</button></div>
+    <div class="error" id="setUserError"></div>
+  </div>
+  <div class="settings-section">
+    <b>Precision</b>
+    <div class="levels" id="setLevels"></div>
+    <span class="muted" style="font-size:13px">Choosing a higher level re-analyses your games at that level when you next press Analyse.</span>
+  </div>
+  <div class="settings-section">
+    <b>Speed test</b> <span class="muted" id="setSpeed"></span>
+    <div class="row" style="margin-top:8px"><button class="btn" id="redoSpeed">Redo speed test</button>
+      <span class="muted" style="font-size:13px">Keep the window in front while it runs.</span></div>
+  </div>
+  <div class="settings-section">
+    <div class="row"><button class="btn" id="openData">Open data folder</button>
+      <button class="btn" data-donate>&#x2665; Support Chess Review</button></div>
+  </div>
+  <div class="settings-section muted" style="font-size:13px" id="about"></div>
+  <div class="row end"><button class="btn primary" data-close>Done</button></div>
+</div></div>
+
+<div id="toast" hidden></div>
+<script src="devshim.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

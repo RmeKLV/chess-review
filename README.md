@@ -1,39 +1,39 @@
 # Chess Review
 
-**Free, deep review of your chess.com games, on your own computer.** Chess Review downloads your games, has Stockfish (the strongest chess engine there is) analyse every move, and shows you your blunders, mistakes and missed chances, with the best move and how each line would have played out.
+Free review of your chess.com games on your own computer. Chess Review downloads your games, analyses every move with Stockfish, and shows your blunders, mistakes and missed chances, with the best move and how each line plays out.
 
-No account, no subscription, and nothing is uploaded anywhere.
+No account needed, and nothing is uploaded.
 
 ![Demo: the review page, the first start, and playing out how the opponent punishes a mistake](docs/demo.gif)
 
 ## Download for Windows
 
-**[⬇ Download the latest version](../../releases/latest)** (`ChessReview-Setup-x.y.z.exe`, about 15 MB), run it, and follow the setup. No administrator rights are needed, and you can choose where it's installed.
+**[Download the latest release](../../releases/latest)** (`ChessReview-Setup-x.y.z.exe`) and run it.
 
-> **"Windows protected your PC"?** Windows shows this for apps from small publishers who haven't bought a code-signing certificate. Click **More info → Run anyway**. Chess Review is open source: everything it does is in this repository.
+> Windows may show "Windows protected your PC" because the installer isn't code-signed. Click **More info → Run anyway**.
 
 Needs Windows 10 or 11 (64-bit). Mac and Linux users can use the [command-line version](#mac-linux-or-the-command-line).
 
 ## Using the app
 
-1. **First start** takes about a minute: type your chess.com username, download the Stockfish engine (once, about 80 MB, from its official site), run a 12-second speed test (keep the window in front while it runs), and choose a precision level. Chess Review suggests one based on your rating and shows how long each level takes on *your* computer.
-2. **Analyse new games** fetches your latest games from chess.com. When there's more than one, it asks how many to analyse, with a time estimate. A progress bar shows how far it is, and **Stop** keeps every game that's already finished.
-3. **Click a game** to review it: step through the moves with ← →, jump between your mistakes with ↑ ↓, and use the buttons to play out the best line or see how your move gets punished.
-4. **Games against bots**: chess.com doesn't share those automatically. Open the game on chess.com, click **Share → PGN → Copy**, then use **+ Add game** in Chess Review and paste it (or drop a `.pgn` file there).
-5. **Settings** (⚙): change your username or precision level, redo the speed test, or open the folder with your data.
+1. **First start:** enter your chess.com username, download Stockfish (about 80 MB, once), run a 12-second speed test (keep the window in front), and pick a precision level. The suggested level depends on your rating.
+2. **Analyse new games** fetches your latest games from chess.com and asks how many to analyse. **Stop** keeps the games that are already finished.
+3. **Click a game** to review it: ← → steps through the moves, ↑ ↓ jumps between your mistakes.
+4. **Games against bots** aren't available from chess.com's API. On chess.com use **Share → PGN → Copy**, then **+ Add game** in Chess Review (or drop a `.pgn` file).
+5. **Settings** (⚙): username, precision level, speed test, data folder.
 
-Uninstalling removes the program. It asks before deleting your games and analysis, so a reinstall can pick up where you left off.
+The uninstaller asks whether to delete your games and analysis too.
 
-## What you get
+## Features
 
-- **Every one of your moves graded** as blunder, mistake or inaccuracy, the way Lichess does it (by how much the move lowered your chances of winning).
+- **Move grading**: blunder, mistake or inaccuracy, by how much a move lowered your winning chances (the Lichess method).
 - **The best move** drawn as a green arrow, with your move as a red arrow.
-- **Explanations you can play through**: for each mistake, *Play the best line* shows what would have happened, and *What happens after your move* shows how your opponent could punish it. Each line comes with a summary worked out from the moves themselves, for example "You win a rook" or "This line ends in checkmate for you".
-- **Plain-words labels** when they're certain: *Left your knight undefended*, *Missed a free bishop*, *Missed checkmate in 2*, *Walked into checkmate*.
-- **Missed chances**: when your opponent blundered and you didn't take advantage of it.
-- **A "who was winning" graph** for each game. Click any point to jump there.
-- **Light and dark mode**, with a ☀/☾ switch.
-- **Same precision on every computer**: Stockfish does the same amount of work per move on any PC. A slower PC just takes longer, and it tells you how long before you start.
+- **Playable lines**: for each mistake, step through the best line and the line that punishes your move, each with a short summary ("You win a rook", "This line ends in checkmate for you").
+- **Labels** when they're certain: *Left your knight undefended*, *Missed a free bishop*, *Missed checkmate in 2*, *Walked into checkmate*.
+- **Missed chances**: your opponent blundered and you didn't punish it.
+- **Evaluation graph**; click to jump to a move.
+- **Light and dark mode.**
+- **Same precision on every PC**: a fixed amount of engine work per move; slower PCs take longer.
 
 **Precision levels** (depth = how many moves ahead Stockfish looks):
 
@@ -43,7 +43,7 @@ Uninstalling removes the program. It asks before deleting your games and analysi
 | Deep | 40 million | ~27 | about 4 min | about 23 min |
 | Maximum | 150 million | ~33 | about 14 min | about 1.5 hours |
 
-Suggested: Standard below 1200 rating, Deep up to 2000, Maximum above. Stockfish uses all your CPU cores (it doesn't use the graphics card).
+Suggested: Standard below 1200 rating, Deep up to 2000, Maximum above. Stockfish runs on the CPU (all cores).
 
 ## Mac, Linux, or the command line
 
@@ -65,11 +65,11 @@ Games against bots: run `add-game.bat` (Mac/Linux: `./add-game.sh`) and paste th
 
 ## Support
 
-Chess Review is free and always will be. If it helps your chess, you can **[buy me a coffee on Ko-fi](https://ko-fi.com/rmeklv)**. Thank you! ♞
+Chess Review is free. If you'd like to support it: **[Ko-fi](https://ko-fi.com/rmeklv)**.
 
 ## Privacy
 
-Chess Review only talks to the internet to download **your public games from chess.com** (the same data anyone can see on your profile) and, once, **Stockfish from its official GitHub releases**. Everything else stays on your computer: your games, the analysis and your settings live in the program's folder.
+Chess Review only connects to the internet to download your public games from chess.com and, once, Stockfish from its official GitHub releases. Your games, analysis and settings stay in the program's folder.
 
 ## For developers
 

@@ -15,7 +15,7 @@ No account or subscription needed, and nothing is uploaded anywhere.
 - **Missed chances**: when your opponent blundered and you didn't take advantage of it.
 - **A "who was winning" graph** for each game. Click any point to jump there.
 - **Light and dark mode**: follows your system setting, or use the ☀/☾ button (top right).
-- **Smart depth**: the stronger the players, the longer Stockfish thinks (1, 2 or 4 seconds per move).
+- **Same precision on every computer**: you choose a precision level once (Standard, Deep or Maximum), and Stockfish does the same amount of work per move on any PC. A slower PC just takes longer, and it tells you how long before you start.
 
 ## Install and run
 
@@ -25,13 +25,13 @@ You need **Python 3.9 or newer** ([python.org/downloads](https://www.python.org/
 2. Start it:
    - **Windows:** double-click `analyse.bat`.
    - **Mac / Linux:** open a terminal in the folder and run `./analyse.sh`.
-3. Type your chess.com username when asked. It's remembered for next time.
+3. Type your chess.com username when asked. A quick speed test (about 12 seconds) follows, then you choose how precise the analysis should be. It suggests a level based on your rating and shows how long each takes on your computer. All of this is remembered.
 
 The first run installs what's needed by itself: the `python-chess` library, plus the official [Stockfish](https://stockfishchess.org) engine for your computer, downloaded from its GitHub releases. Then it analyses your games and opens the report in your browser.
 
 Later runs only analyse new games, so just run `analyse.bat` / `./analyse.sh` again after you've played.
 
-**How many games?** When more than one game hasn't been analysed yet, it first asks how many of your latest games to analyse, with a time estimate (about 1–2½ minutes per game). Press Enter for 5. Older games you skipped aren't offered again; use `--last N` whenever you want to go further back.
+**How many games?** When more than one game hasn't been analysed yet, it first asks how many of your latest games to analyse, with a time estimate for your computer and level. Press Enter for 5. Older games you skipped aren't offered again; use `--last N` whenever you want to go further back.
 
 ### Games against bots (and other sites)
 
@@ -49,12 +49,21 @@ Games from other sites work the same way. One file can hold many games, and your
 |---|---|
 | `analyse.bat otheruser` | Review another chess.com player's games (this becomes the remembered name) |
 | `analyse.bat --last 50` | Analyse your latest 50 games (without asking; can go further back than before) |
-| `analyse.bat --time 1` | Fixed thinking time per move, in seconds (default: chosen from the players' ratings) |
+| `analyse.bat --level deep` | Change the precision level: `standard`, `deep` or `maximum`. Games analysed at a lower level are redone when you choose a higher one |
+| `analyse.bat --benchmark` | Test your computer's speed again and choose the level again |
 | `analyse.bat --no-open` | Don't open the browser at the end |
 
 On Mac/Linux, use `./analyse.sh` with the same options.
 
-**How long it takes:** roughly 1–3 minutes per game, depending on its length and the players' ratings. Stockfish uses all your CPU cores (it doesn't use the graphics card).
+**Precision levels** (depth = how many moves ahead Stockfish looks):
+
+| Level | Work per move | Depth | Fast PC (about 12M positions/s) | Modest laptop (about 2M/s) |
+|---|---|---|---|---|
+| Standard | 10 million positions | ~23 | about 1 min per game | about 6 min per game |
+| Deep | 40 million | ~27 | about 4 min | about 23 min |
+| Maximum | 150 million | ~33 | about 14 min | about 1.5 hours |
+
+Suggested: Standard below 1200 rating, Deep up to 2000, Maximum above. Stockfish uses all your CPU cores (it doesn't use the graphics card).
 
 ## Where things are
 
@@ -62,7 +71,7 @@ On Mac/Linux, use `./analyse.sh` with the same options.
 - `data/`: your downloaded games and the saved analysis.
 - `engine/`: Stockfish.
 - `import/`: game files you add yourself (bot games, other sites).
-- `config.json`: your username.
+- `config.json`: your username, your computer's speed and your precision level.
 
 ## For developers
 

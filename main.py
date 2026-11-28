@@ -1,7 +1,8 @@
 """Download your chess.com games, analyse them with Stockfish and open the review pages.
 
-Usage: python main.py [username] [--time SECONDS_PER_MOVE] [--no-open]
-The first time, it asks for your chess.com username and remembers it.
+Usage: python main.py [username] [--level standard|deep|maximum] [--last N] [--benchmark] [--no-open]
+The first time, it asks for your chess.com username, tests your computer's speed and asks how precise
+the analysis should be. All three are remembered.
 """
 from __future__ import annotations
 
@@ -13,17 +14,27 @@ import webbrowser
 from pathlib import Path
 
 from chessreview.analyse import analyse_game
-from chessreview.fetch import fetch_games
+from chessreview.fetch import fetch_games, user_rating
 from chessreview.imports import import_games
 from chessreview.report import write_game_page, write_index
-from chessreview.timing import time_for
+from chessreview.levels import LEVELS, ask_level, benchmark, suggest_level
 from install import engine_path
 
 ROOT = Path(__file__).resolve().parent
-ANALYSIS_VERSION = 2  # bump when the analysis output changes, so old games are re-analysed
+ANALYSIS_VERSION = 3  # bump when the analysis output changes, so old games are re-analysed
 ASK_ABOVE = 1  # more new games than this: ask how many of the latest to analyse
 DEFAULT_COUNT = 5  # what Enter means, and what runs without a person to ask
 POSITIONS_PER_GAME = 70  # rough average, for time estimates
+DEFAULT_NPS = 2_000_000  # a modest laptop, if no speed test was saved
+
+
+def answer(prompt: str) -> str:
+    """input(), but "" (= take the default) when no one can answer, e.g. run from a script."""
+    try:
+        return input(prompt)
+    except EOFError:
+        print()
+        return ""
 
 
 def _load_cfg(root: Path) -> dict:
@@ -41,7 +52,7 @@ def describe_minutes(minutes: float) -> str:
     return f"about {minutes / 60:.0f} hours"
 
 
-def ask_count(n: int, minutes: float, ask=input) -> int:
+def ask_count(n: int, minutes: float, ask=answer) -> int:
     """Ask how many of the latest n new games to analyse. Enter = 5, 'all' = every one."""
     default = min(DEFAULT_COUNT, n)
     while True:
@@ -56,12 +67,15 @@ def ask_count(n: int, minutes: float, ask=input) -> int:
             return min(int(a), n)
 
 
-def get_username(given: str | None, root: Path, ask=input) -> str:
+def get_username(given: str | None, root: Path, ask=answer) -> str:
     """The username from the command line, else the remembered one, else ask (and remember it)."""
     cfg = _load_cfg(root)
     name = (given or cfg.get("username") or "").strip()
-    while not name:
+    if not name:
         name = ask("Your chess.com username: ").strip()
+    if not name:
+        sys.exit("No username given. Run it again and type your chess.com username, "
+                 "or put it after the command: analyse.bat yourname")
     if cfg.get("username") != name:
         cfg["username"] = name
         cfg.pop("since", None)  # a different player: start fresh
@@ -69,11 +83,12 @@ def get_username(given: str | None, root: Path, ask=input) -> str:
     return name
 
 
-def run(username: str, root: Path, time_per_move: float | None, fetch=fetch_games, analyse=analyse_game,
-        engine: Path | None = None, last: int | None = None, choose=None) -> list[Path]:
+def run(username: str, root: Path, nodes: int, fetch=fetch_games, analyse=analyse_game,
+        engine: Path | None = None, last: int | None = None, choose=None, nps: float = DEFAULT_NPS) -> list[Path]:
     """Analyse new games and write the pages.
 
-    time_per_move=None picks the time from the players' ratings.
+    nodes: engine work per move (the precision level). Games analysed with less work are redone.
+    nps: this computer's speed, for time estimates.
     last=N analyses the latest N games (going further back than before if needed).
     choose(n_new, minutes) -> how many of the latest to analyse; asked when there are many new games.
     Games skipped that way are remembered and not offered again.
@@ -98,7 +113,7 @@ def run(username: str, root: Path, time_per_move: float | None, fetch=fetch_game
         p = analysis_dir / f"{rec.id}.json"
         if p.exists():
             a = json.loads(p.read_text(encoding="utf-8"))
-            if a.get("version") == ANALYSIS_VERSION:
+            if a.get("version") == ANALYSIS_VERSION and a.get("nodes", 0) >= nodes:
                 analyses.append(a)
                 continue
         pending.append(rec)
@@ -115,7 +130,7 @@ def run(username: str, root: Path, time_per_move: float | None, fetch=fetch_game
             pending = [r for r in pending if r.end_time >= since or r.id in imported_ids]
         todo = pending
         if choose and len(pending) > ASK_ABOVE:
-            minutes = sum((time_per_move or time_for(r)) * POSITIONS_PER_GAME for r in pending) / 60
+            minutes = len(pending) * nodes * POSITIONS_PER_GAME / nps / 60
             k = choose(len(pending), minutes)
             todo = pending[-k:] if k > 0 else []
             if todo and len(todo) < len(pending):
@@ -127,11 +142,11 @@ def run(username: str, root: Path, time_per_move: float | None, fetch=fetch_game
 
     for i, rec in enumerate(todo, 1):
         opp = rec.black if rec.user_color == "white" else rec.white
-        secs = time_per_move or time_for(rec)
-        print(f"Analysing {i}/{len(todo)}: vs {opp} ({rec.time_class}, {secs:g}s per move)...", flush=True)
+        print(f"Analysing {i}/{len(todo)}: vs {opp} ({rec.time_class})...", flush=True)
         t = time.time()
-        a = analyse(rec, engine, secs)
+        a = analyse(rec, engine, nodes)
         a["version"] = ANALYSIS_VERSION
+        a["nodes"] = nodes
         (analysis_dir / f"{rec.id}.json").write_text(json.dumps(a), encoding="utf-8")
         analyses.append(a)
         print(f"  done in {time.time() - t:.0f}s", flush=True)
@@ -144,15 +159,31 @@ def run(username: str, root: Path, time_per_move: float | None, fetch=fetch_game
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("username", nargs="?", help="chess.com username (remembered after the first time)")
-    ap.add_argument("--time", type=float, help="Stockfish seconds per move (default: chosen from the players' ratings)")
+    ap.add_argument("--level", choices=list(LEVELS), help="how precise the analysis is (remembered)")
+    ap.add_argument("--benchmark", action="store_true", help="test this computer's speed again")
     ap.add_argument("--last", type=int, metavar="N", help="analyse your latest N games (can go further back than before)")
     ap.add_argument("--no-open", action="store_true", help="don't open the report in the browser")
     args = ap.parse_args()
     if not engine_path().exists():
         sys.exit("Stockfish is not installed yet. Run: python install.py")
     username = get_username(args.username, ROOT)
-    choose = ask_count if sys.stdin.isatty() else (lambda n, minutes: min(DEFAULT_COUNT, n))
-    pages = run(username, ROOT, args.time, last=args.last, choose=choose)
+    interactive = sys.stdin.isatty()
+    cfg = _load_cfg(ROOT)
+    if args.benchmark or not cfg.get("nps"):
+        print("Testing your computer's speed (about 12 seconds, only needed once)...", flush=True)
+        cfg["nps"] = round(benchmark(engine_path()))
+        print(f"  {cfg['nps'] / 1e6:.1f} million positions per second.")
+    level = args.level or cfg.get("level")
+    if not level or args.benchmark:
+        rating = user_rating(username)
+        suggested = suggest_level(rating)
+        level = ask_level(cfg["nps"], suggested, rating, ask=answer) if interactive else suggested
+    if level != cfg.get("level"):
+        print(f"Precision level: {level} (change it with --level).")
+    cfg["level"] = level
+    _save_cfg(ROOT, cfg)
+    choose = ask_count if interactive else (lambda n, minutes: min(DEFAULT_COUNT, n))
+    pages = run(username, ROOT, LEVELS[level], last=args.last, choose=choose, nps=cfg["nps"])
     print(f"Report: {pages[-1]}")
     if not args.no_open:
         webbrowser.open(pages[-1].as_uri())

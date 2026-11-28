@@ -41,7 +41,8 @@ def _pv_san(board: chess.Board, pv: list[chess.Move]) -> list[str]:
     return out
 
 
-def analyse_game(rec: GameRecord, engine_path: Path, time_per_move: float = 2.0) -> dict:
+def analyse_game(rec: GameRecord, engine_path: Path, nodes: int = 40_000_000) -> dict:
+    """Analyse every position with a fixed amount of work (`nodes` positions searched per move)."""
     game = chess.pgn.read_game(io.StringIO(rec.pgn))
     board = game.board() if game else chess.Board()
     start_fen = board.fen()
@@ -65,7 +66,7 @@ def analyse_game(rec: GameRecord, engine_path: Path, time_per_move: float = 2.0)
                     scores.append(term)
                     pvs.append([])
                     continue
-                info = engine.analyse(b, chess.engine.Limit(time=time_per_move))
+                info = engine.analyse(b, chess.engine.Limit(nodes=nodes))
                 scores.append(info["score"])
                 pvs.append(info.get("pv", []))
         finally:
@@ -120,5 +121,6 @@ def analyse_game(rec: GameRecord, engine_path: Path, time_per_move: float = 2.0)
         "start_fen": start_fen,
         "final_fen": boards[-1].fen(),
         "start_eval_white_cp": max(-GRAPH_CLAMP, min(GRAPH_CLAMP, start_eval)),
+        "nodes": nodes,
         "moves": moves,
     }

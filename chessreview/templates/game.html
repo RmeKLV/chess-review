@@ -172,7 +172,8 @@ function moveNo(m) { return Math.ceil(m.ply / 2) + (m.color === "white" ? ". " :
 
 document.getElementById("sub").innerHTML =
   `${esc(GAME.white)} (white) vs ${esc(GAME.black)} (black) &middot; you played ${esc(GAME.user_color)} &middot; ` +
-  `<span class="${OUTCOME.toLowerCase()}">${OUTCOME}</span> (${esc(GAME.result)})`;
+  `<span class="${OUTCOME.toLowerCase()}">${OUTCOME}</span> (${esc(GAME.result)})` +
+  ({ 10000000: " &middot; analysis: Standard", 40000000: " &middot; analysis: Deep", 150000000: " &middot; analysis: Maximum" }[GAME.nodes] || "");
 
 function parseFen(fen) {
   const rows = fen.split(" ")[0].split("/"), grid = [];

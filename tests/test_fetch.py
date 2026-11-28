@@ -67,3 +67,14 @@ def test_old_cache_without_ratings_loads(tmp_path):
         raise URLError("down")
     r = fetch_games("a", tmp_path, http_get=broken)[0]
     assert r.white_rating is None
+
+
+def test_user_rating_is_best_current_rating():
+    from chessreview.fetch import user_rating
+    stats = {"chess_rapid": {"last": {"rating": 333}}, "chess_blitz": {"last": {"rating": 410}}, "fide": 0}
+    assert user_rating("x", http_get=lambda url: stats) == 410
+    assert user_rating("x", http_get=lambda url: {}) is None
+
+    def broken(url):
+        raise URLError("down")
+    assert user_rating("x", http_get=broken) is None

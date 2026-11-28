@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 
 USER_AGENT = "chess-review-tool"
 API = "https://api.chess.com/pub/player/{u}/games/archives"
+STATS = "https://api.chess.com/pub/player/{u}/stats"
 
 
 @dataclass
@@ -54,6 +55,17 @@ def _record(g: dict, username: str) -> GameRecord | None:
         white_rating=g["white"].get("rating"),
         black_rating=g["black"].get("rating"),
     )
+
+
+def user_rating(username: str, http_get=urlopen_json) -> int | None:
+    """The player's highest current chess.com rating (rapid, blitz, bullet or daily), or None."""
+    try:
+        stats = http_get(STATS.format(u=username.lower()))
+    except (URLError, HTTPError, TimeoutError, OSError, ValueError):
+        return None
+    ratings = [v["last"]["rating"] for k, v in stats.items()
+               if k.startswith("chess_") and isinstance(v, dict) and "last" in v]
+    return max(ratings) if ratings else None
 
 
 def load_cached(cache_dir: Path) -> list[GameRecord]:

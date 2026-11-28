@@ -18,7 +18,7 @@ FOOLS = '[Event "t"]\n\n1. f3 e5 2. g4 Qh4# 0-1'
 
 
 def test_fools_mate_user_white():
-    a = analyse_game(rec(FOOLS), ENGINE, time_per_move=0.05)
+    a = analyse_game(rec(FOOLS), ENGINE, nodes=20_000)
     g4 = a["moves"][2]
     assert g4["san"] == "g4"
     assert g4["grade"] == "blunder"
@@ -26,19 +26,19 @@ def test_fools_mate_user_white():
 
 
 def test_user_black_flags_black_moves():
-    a = analyse_game(rec(FOOLS, "black"), ENGINE, time_per_move=0.05)
+    a = analyse_game(rec(FOOLS, "black"), ENGINE, nodes=20_000)
     assert [m["is_user"] for m in a["moves"]] == [False, True, False, True]
     assert a["user_color"] == "black"
 
 
 def test_empty_game():
-    a = analyse_game(rec('[Event "t"]\n\n*'), ENGINE, time_per_move=0.05)
+    a = analyse_game(rec('[Event "t"]\n\n*'), ENGINE, nodes=20_000)
     assert a["moves"] == []
 
 
 def test_missed_chance():
     pgn = '[Event "t"]\n\n1. e4 e5 2. Nf3 Qg5 3. Nc3 *'
-    a = analyse_game(rec(pgn), ENGINE, time_per_move=0.05)
+    a = analyse_game(rec(pgn), ENGINE, nodes=20_000)
     nc3 = a["moves"][4]
     assert a["moves"][3]["grade"] == "blunder"
     assert nc3["missed_chance"] is True

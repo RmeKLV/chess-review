@@ -4,7 +4,7 @@
 
 No account or subscription needed, and nothing is uploaded anywhere.
 
-![A review page in dark mode: the board, your mistakes, who was winning, and an engine line being played out](docs/screenshot.jpg)
+![Demo: jumping to a mistake, switching to dark mode, and playing out how the opponent punishes it](docs/demo.gif)
 
 ## What you get
 

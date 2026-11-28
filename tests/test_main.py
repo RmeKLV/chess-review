@@ -46,3 +46,59 @@ def test_auto_time_uses_ratings(tmp_path):
 
     run("me", tmp_path, None, fetch=lambda u, d: recs, analyse=fake_analyse)
     assert seen == [4.0]
+
+
+def _recs(n):
+    return [GameRecord(f"g{i}", "", "white", "rapid", 100 + i, "me", "opp", "win") for i in range(n)]
+
+
+def _fake_analyse(seen):
+    def analyse(rec, engine_path, time_per_move):
+        seen.append(rec.id)
+        return {"id": rec.id, "white": "me", "black": "opp", "user_color": "white", "result": "win",
+                "time_class": "rapid", "end_time": rec.end_time, "start_fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+                "final_fen": "8/8/8/8/8/8/8/8 w - - 0 1", "start_eval_white_cp": 0, "moves": []}
+    return analyse
+
+
+def test_many_new_games_asks_and_takes_latest(tmp_path):
+    seen, asked = [], []
+    recs = _recs(25)
+    run("me", tmp_path, 0.1, fetch=lambda u, d: recs, analyse=_fake_analyse(seen),
+        choose=lambda n, minutes: asked.append(n) or 3)
+    assert asked == [25]
+    assert seen == ["g22", "g23", "g24"]
+    # Next run: the skipped older games are not offered again, so no question.
+    run("me", tmp_path, 0.1, fetch=lambda u, d: recs, analyse=_fake_analyse(seen), choose=lambda n, m: 1 / 0)
+    assert seen == ["g22", "g23", "g24"]
+    # A new game arrives: analysed without asking.
+    recs2 = recs + [GameRecord("g99", "", "white", "rapid", 999, "me", "opp", "win")]
+    run("me", tmp_path, 0.1, fetch=lambda u, d: recs2, analyse=_fake_analyse(seen), choose=lambda n, m: 1 / 0)
+    assert seen[-1] == "g99" and len(seen) == 4
+
+
+def test_few_new_games_no_question(tmp_path):
+    seen = []
+    run("me", tmp_path, 0.1, fetch=lambda u, d: _recs(5), analyse=_fake_analyse(seen), choose=lambda n, m: 1 / 0)
+    assert len(seen) == 5
+
+
+def test_last_option_goes_further_back(tmp_path):
+    seen = []
+    recs = _recs(25)
+    run("me", tmp_path, 0.1, fetch=lambda u, d: recs, analyse=_fake_analyse(seen), choose=lambda n, m: 2)
+    run("me", tmp_path, 0.1, fetch=lambda u, d: recs, analyse=_fake_analyse(seen), last=5, choose=lambda n, m: 1 / 0)
+    assert seen == ["g23", "g24", "g20", "g21", "g22"]
+
+
+def test_ask_count_answers():
+    from main import ask_count
+    answers = iter(["abc", "0", "5"])
+    assert ask_count(300, 600, ask=lambda q: next(answers)) == 5   # bad answers are asked again
+    assert ask_count(300, 600, ask=lambda q: "") == 20             # Enter = 20
+    assert ask_count(8, 10, ask=lambda q: "") == 8
+    assert ask_count(300, 600, ask=lambda q: "ALL") == 300
+    assert ask_count(300, 600, ask=lambda q: "999") == 300
+    prompt = []
+    ask_count(300, 600, ask=lambda q: prompt.append(q) or "")
+    assert "300 games" in prompt[0] and "about 10 hours" in prompt[0]

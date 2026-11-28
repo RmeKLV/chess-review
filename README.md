@@ -31,11 +31,14 @@ The first run installs what's needed by itself: the `python-chess` library, plus
 
 Later runs only analyse new games, so just run `analyse.bat` / `./analyse.sh` again after you've played.
 
+**Lots of games?** If more than 20 games haven't been analysed yet, it first asks how many of your latest games to analyse, with a time estimate. Press Enter for 20. Older games you skipped aren't offered again; use `--last N` whenever you want to go further back.
+
 ### Options
 
 | Command | What it does |
 |---|---|
 | `analyse.bat otheruser` | Review another chess.com player's games (this becomes the remembered name) |
+| `analyse.bat --last 50` | Analyse your latest 50 games (without asking; can go further back than before) |
 | `analyse.bat --time 1` | Fixed thinking time per move, in seconds (default: chosen from the players' ratings) |
 | `analyse.bat --no-open` | Don't open the browser at the end |
 

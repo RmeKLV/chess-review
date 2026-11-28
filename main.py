@@ -21,7 +21,8 @@ from install import engine_path
 
 ROOT = Path(__file__).resolve().parent
 ANALYSIS_VERSION = 2  # bump when the analysis output changes, so old games are re-analysed
-ASK_ABOVE = 20  # more new games than this: ask how many of the latest to analyse
+ASK_ABOVE = 1  # more new games than this: ask how many of the latest to analyse
+DEFAULT_COUNT = 5  # what Enter means, and what runs without a person to ask
 POSITIONS_PER_GAME = 70  # rough average, for time estimates
 
 
@@ -41,10 +42,11 @@ def describe_minutes(minutes: float) -> str:
 
 
 def ask_count(n: int, minutes: float, ask=input) -> int:
-    """Ask how many of the latest n new games to analyse. Enter = 20, 'all' = every one."""
-    default = min(ASK_ABOVE, n)
+    """Ask how many of the latest n new games to analyse. Enter = 5, 'all' = every one."""
+    default = min(DEFAULT_COUNT, n)
     while True:
-        a = ask(f"You have {n} games not analysed yet ({describe_minutes(minutes)} for all of them).\n"
+        a = ask(f"You have {n} games not analysed yet ({describe_minutes(minutes)} for all of them, "
+                f"{describe_minutes(minutes / n)} each).\n"
                 f"How many of the latest should I analyse? [Enter = {default}, or a number, or 'all']: ").strip().lower()
         if not a:
             return default
@@ -149,7 +151,7 @@ def main() -> None:
     if not engine_path().exists():
         sys.exit("Stockfish is not installed yet. Run: python install.py")
     username = get_username(args.username, ROOT)
-    choose = ask_count if sys.stdin.isatty() else (lambda n, minutes: min(ASK_ABOVE, n))
+    choose = ask_count if sys.stdin.isatty() else (lambda n, minutes: min(DEFAULT_COUNT, n))
     pages = run(username, ROOT, args.time, last=args.last, choose=choose)
     print(f"Report: {pages[-1]}")
     if not args.no_open:

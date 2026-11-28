@@ -77,10 +77,17 @@ def test_many_new_games_asks_and_takes_latest(tmp_path):
     assert seen[-1] == "g99" and len(seen) == 4
 
 
-def test_few_new_games_no_question(tmp_path):
+def test_one_new_game_no_question(tmp_path):
     seen = []
-    run("me", tmp_path, 0.1, fetch=lambda u, d: _recs(5), analyse=_fake_analyse(seen), choose=lambda n, m: 1 / 0)
-    assert len(seen) == 5
+    run("me", tmp_path, 0.1, fetch=lambda u, d: _recs(1), analyse=_fake_analyse(seen), choose=lambda n, m: 1 / 0)
+    assert len(seen) == 1
+
+
+def test_two_new_games_asks(tmp_path):
+    seen, asked = [], []
+    run("me", tmp_path, 0.1, fetch=lambda u, d: _recs(2), analyse=_fake_analyse(seen),
+        choose=lambda n, m: asked.append(n) or n)
+    assert asked == [2] and len(seen) == 2
 
 
 def test_last_option_goes_further_back(tmp_path):
@@ -95,8 +102,8 @@ def test_ask_count_answers():
     from main import ask_count
     answers = iter(["abc", "0", "5"])
     assert ask_count(300, 600, ask=lambda q: next(answers)) == 5   # bad answers are asked again
-    assert ask_count(300, 600, ask=lambda q: "") == 20             # Enter = 20
-    assert ask_count(8, 10, ask=lambda q: "") == 8
+    assert ask_count(300, 600, ask=lambda q: "") == 5              # Enter = 5
+    assert ask_count(3, 10, ask=lambda q: "") == 3
     assert ask_count(300, 600, ask=lambda q: "ALL") == 300
     assert ask_count(300, 600, ask=lambda q: "999") == 300
     prompt = []

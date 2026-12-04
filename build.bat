@@ -10,6 +10,10 @@ for /f "delims=" %%v in ('python -c "import chessreview; print(chessreview.__ver
 echo Building Chess Review %VERSION%
 
 if exist tests (python -m pytest -q || (echo Tests failed. & exit /b 1))
+if not exist chessreview\puzzledata\puzzles.db (
+  if not exist downloads\lichess_db_puzzle.csv.zst (echo Download lichess_db_puzzle.csv.zst from database.lichess.org into downloads\ first. & exit /b 1)
+  python build\build_puzzles.py downloads\lichess_db_puzzle.csv.zst || exit /b 1
+)
 python build\make_icon.py || exit /b 1
 python build\make_version_info.py || exit /b 1
 python -m PyInstaller build\chessreview.spec --noconfirm --distpath build\dist --workpath build\work || exit /b 1

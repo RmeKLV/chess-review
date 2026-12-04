@@ -12,6 +12,10 @@ try { const t = localStorage.getItem("chess-review-theme"); if (t) document.docu
 <body>
 <header>
   <div class="brand"><img src="icon.png" alt=""><span>Chess Review</span></div>
+  <nav class="tabs" id="tabs" hidden>
+    <button class="tab active" data-tab="home">Review</button>
+    <button class="tab" data-tab="puzzles">Puzzles</button>
+  </nav>
   <div class="spacer"></div>
   <span class="chip" id="who" hidden></span>
   <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings" hidden>&#x2699;</button>
@@ -91,6 +95,26 @@ try { const t = localStorage.getItem("chess-review-theme"); if (t) document.docu
     </div>
     <p class="support">Chess Review is free. If it helps your chess, <a href="#" data-donate>&#x2665; buy me a coffee</a>.</p>
   </section>
+
+  <!-- Puzzles -->
+  <section id="puzzles" hidden>
+    <div class="puzzle-layout">
+      <div class="puzzle-board" id="pzBoard"></div>
+      <div class="card puzzle-side">
+        <div class="pz-rating"><span class="muted">Puzzle rating</span> <b id="pzRating">–</b> <span id="pzChange"></span></div>
+        <p class="pz-prompt" id="pzPrompt"></p>
+        <p class="pz-result" id="pzResult"></p>
+        <p class="pz-theme muted" id="pzTheme"></p>
+        <p class="pz-game" id="pzGame" hidden><a href="#" id="pzGameLink">Open the game</a></p>
+        <div class="row pz-buttons">
+          <button class="btn" id="pzHint">Hint</button>
+          <button class="btn" id="pzSolution">Show solution</button>
+          <button class="btn primary" id="pzNext">Next &#x25B6;</button>
+        </div>
+        <p class="muted pz-tally" id="pzTally"></p>
+      </div>
+    </div>
+  </section>
 </main>
 
 <!-- How many games -->
@@ -133,6 +157,17 @@ try { const t = localStorage.getItem("chess-review-theme"); if (t) document.docu
       <span class="muted" style="font-size:13px">Keep the window in front while it runs.</span></div>
   </div>
   <div class="settings-section">
+    <b>Puzzles</b> <span class="muted" id="setPuzzles"></span>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" id="pzDownload">Download all Lichess puzzles (about 270 MB)</button>
+      <button class="btn" id="pzRemove" hidden>Remove the full set</button>
+      <button class="btn" id="pzReset">Reset puzzle rating</button>
+    </div>
+    <div id="pzProgress" hidden><div class="row"><div class="bar" style="flex:1"><div></div></div>
+      <button class="btn danger" id="pzStop">Stop</button></div><div class="progress-text"></div></div>
+    <div class="error" id="pzError"></div>
+  </div>
+  <div class="settings-section">
     <div class="row"><button class="btn" id="openData">Open data folder</button>
       <button class="btn" data-donate>&#x2665; Support Chess Review</button></div>
   </div>
@@ -142,6 +177,7 @@ try { const t = localStorage.getItem("chess-review-theme"); if (t) document.docu
 
 <div id="toast" hidden></div>
 <script src="devshim.js"></script>
+<script src="board.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

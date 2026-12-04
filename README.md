@@ -32,6 +32,7 @@ The uninstaller asks whether to delete your games and analysis too.
 - **Labels** when they're certain: *Left your knight undefended*, *Missed a free bishop*, *Missed checkmate in 2*, *Walked into checkmate*.
 - **Missed chances**: your opponent blundered and you didn't punish it.
 - **Evaluation graph**; click to jump to a move.
+- **Puzzles**: endless puzzles near your level, getting harder as you solve them. Your puzzle rating starts from your chess.com rating. Some puzzles come from your own reviewed mistakes ("find a better move"), and the rest lean towards the themes you get wrong most. About 200,000 Lichess puzzles are built in; in Settings you can download all of them (about 5 million, 270 MB).
 - **Light and dark mode.**
 - **Same precision on every PC**: a fixed amount of engine work per move; slower PCs take longer.
 
@@ -81,12 +82,15 @@ python app.py --dev                              # the app's pages in a normal b
 build.bat                                        # build the installer (needs Inno Setup 6)
 ```
 
-The code is in `chessreview/`: `fetch.py` (chess.com), `analyse.py` (Stockfish), `grading.py` and `labels.py` (move grading and labels), `lines.py` (explanation lines), `core.py` (the analysis steps shared by the app and the command line), `report.py` with `templates/` (the review pages), and `app/` (the Windows app's backend and pages).
+The installer includes a puzzle set built from the Lichess puzzle database. Before the first build, download `lichess_db_puzzle.csv.zst` from [database.lichess.org](https://database.lichess.org/#puzzles) into `downloads/`; `build.bat` then runs `build/build_puzzles.py` once.
+
+The code is in `chessreview/`: `fetch.py` (chess.com), `analyse.py` (Stockfish), `grading.py` and `labels.py` (move grading and labels), `lines.py` (explanation lines), `core.py` (the analysis steps shared by the app and the command line), `report.py` with `templates/` (the review pages), `puzzledb.py` and `puzzles.py` (puzzles), and `app/` (the Windows app's backend and pages).
 
 ## License
 
 - Code: [GPL-3.0](LICENSE).
 - Chess pieces: *Cardinal* by sadsnake1, from [Lichess](https://github.com/lichess-org/lila), under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial use only. See `chessreview/pieces/cardinal/LICENSE.txt`.
+- Puzzles: the [Lichess puzzle database](https://database.lichess.org/#puzzles), CC0 (public domain).
 - Stockfish is GPL-3.0, and is downloaded from its official releases rather than included.
 - The demo shows Morphy's 1858 "Opera Game" (public domain).
 

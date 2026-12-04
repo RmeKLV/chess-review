@@ -9,6 +9,7 @@ a = Analysis(
     datas=[
         (str(ROOT / "chessreview" / "templates"), "chessreview/templates"),
         (str(ROOT / "chessreview" / "pieces"), "chessreview/pieces"),
+        (str(ROOT / "chessreview" / "puzzledata"), "chessreview/puzzledata"),
         (str(ROOT / "chessreview" / "app" / "ui"), "chessreview/app/ui"),
     ],
     hiddenimports=["install"],

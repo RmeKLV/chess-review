@@ -16,14 +16,17 @@ import threading
 import time
 from pathlib import Path
 
-from .. import DONATE_URL, __version__, core, engines
+from .. import DONATE_URL, __version__, core, engines, puzzledb
 from ..analyse import analyse_game
-from ..fetch import fetch_games, player_exists, user_rating
+from ..fetch import USER_AGENT, fetch_games, player_exists, puzzle_seed as _puzzle_seed, user_rating
 from ..imports import add_files as _add_files, add_pasted as _add_pasted
+from ..puzzles import Trainer
 from ..levels import DEPTH, LEVELS, ORDER, benchmark, estimate_minutes, suggest_level
-from ..report import _counts, _date, _opponent, outcome, write_game_page
+from ..report import _pieces_json, _counts, _date, _opponent, outcome, write_game_page
 
 DEFAULT_NPS = 2_000_000
+PUZZLES_URL = "https://database.lichess.org/lichess_db_puzzle.csv.zst"
+OFFLINE_PUZZLES = "Couldn't download the puzzles. Check your internet connection and try again."
 NOTHING_ADDED = ("No game was added. Copy the whole PGN text (on chess.com: Share, then PGN, then Copy), "
                  "and check that your chess.com username is White or Black in it.")
 
@@ -49,13 +52,18 @@ class _SafeMethods(type):
 
 class Api(metaclass=_SafeMethods):
     def __init__(self, root: Path, notify, fetch=fetch_games, analyse=analyse_game, bench=benchmark,
-                 download=None, exists=player_exists, rating=user_rating):
+                 download=None, exists=player_exists, rating=user_rating, puzzle_seed=_puzzle_seed,
+                 download_puzzles=None):
         from install import download_engine  # the installer module also works without the app
         self._root = Path(root)
         self._notify = notify
         self._fetch, self._analyse, self._bench = fetch, analyse, bench
         self._download = download or download_engine
         self._exists, self._rating = exists, rating
+        self._puzzle_seed = puzzle_seed
+        self._download_puzzles = download_puzzles or _open_puzzles_download
+        self._trainer: Trainer | None = None
+        self._analyses_cache: tuple | None = None
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -252,6 +260,80 @@ class Api(metaclass=_SafeMethods):
         n = _add_files(paths or [], core.import_dir(self._root), user)
         return {"ok": n > 0, "added": n, "message": f"Added {n} game{'s' if n != 1 else ''}." if n else NOTHING_ADDED}
 
+    # ---------- puzzles ----------
+    def _analyses_for_puzzles(self) -> list[dict]:
+        """The reviewed games, re-read only when the analysis folder changes."""
+        d = self._root / "data" / "analysis"
+        key = tuple(sorted((p.name, p.stat().st_mtime_ns) for p in d.glob("*.json"))) if d.is_dir() else ()
+        if not self._analyses_cache or self._analyses_cache[0] != key:
+            self._analyses_cache = (key, self._all_analyses())
+        return self._analyses_cache[1]
+
+    def _seed(self) -> int | None:
+        cfg = self._cfg()
+        seed = self._puzzle_seed(cfg["username"]) if cfg.get("username") else None
+        return seed or cfg.get("rating")
+
+    def _puzzles(self) -> Trainer:
+        if self._trainer is None:
+            self._trainer = Trainer(self._root, seed_rating=self._seed,
+                                    engine_path=lambda: self._engine() if self._engine().exists() else None,
+                                    analyses=self._analyses_for_puzzles)
+        return self._trainer
+
+    def pieces(self) -> dict:
+        return json.loads(_pieces_json())
+
+    def puzzle_next(self) -> dict:
+        return self._puzzles().next()
+
+    def puzzle_move(self, uci: str) -> dict:
+        return self._puzzles().move(uci)
+
+    def puzzle_hint(self) -> dict:
+        return self._puzzles().hint()
+
+    def puzzle_solution(self) -> dict:
+        return self._puzzles().solution()
+
+    def puzzle_stats(self) -> dict:
+        return self._puzzles().stats()
+
+    def puzzles_reset(self) -> dict:
+        self._puzzles().reset()
+        return {"ok": True}
+
+    def puzzles_remove_full(self) -> dict:
+        if self._thread and self._thread.is_alive():
+            return {"ok": False, "error": "Busy with another task. Wait for it to finish, or press Stop."}
+        for p in (self._root / "data").glob("puzzles_full.db*"):
+            p.unlink()
+        return {"ok": True}
+
+    def puzzles_download_full(self) -> dict:
+        """Download all Lichess puzzles (~270 MB) and build data/puzzles_full.db from them."""
+        def work():
+            try:
+                return _download_and_build()
+            except OSError as e:  # no internet, connection dropped, server error
+                raise RuntimeError(OFFLINE_PUZZLES) from e
+
+        def _download_and_build():
+            out = self._puzzles().full_db()
+            raw, total = self._download_puzzles()
+            report = self._progress("puzzles", "MB")
+            stream = _Counting(raw, lambda n: report(round(n / 1e6), round(total / 1e6) if total else 0),
+                               self._stop.is_set, total)
+            try:
+                count = puzzledb.build(puzzledb.stream_rows(stream), out, per_bucket=None, filters=False,
+                                       stop=self._stop.is_set)
+            except core.Stopped:
+                return {"stopped": True}
+            finally:
+                raw.close()
+            return {"puzzles": count}
+        return self._start("puzzles", work)
+
     def open_donate(self) -> dict:
         """Open the Ko-fi page in the normal web browser (only this one fixed address)."""
         import webbrowser
@@ -267,3 +349,32 @@ class Api(metaclass=_SafeMethods):
 
 def _opponent_of(rec) -> str:
     return rec.black if rec.user_color == "white" else rec.white
+
+
+def _open_puzzles_download():
+    from urllib.request import Request, urlopen
+    resp = urlopen(Request(PUZZLES_URL, headers={"User-Agent": USER_AGENT}), timeout=60)
+    return resp, int(resp.headers.get("Content-Length") or 0)
+
+
+class _Counting:
+    """Wraps a download stream: reports bytes read, and stops the download when Stop is pressed."""
+
+    def __init__(self, raw, report, stopped, total=0):
+        self._raw, self._report, self._stopped, self._total = raw, report, stopped, total
+        self._n = self._last = 0
+
+    def read(self, size=-1):
+        if self._stopped():
+            raise core.Stopped()
+        data = self._raw.read(size)
+        if not data and self._total and self._n < self._total:
+            raise OSError("the download ended early")  # a cut connection can look like a normal end
+        self._n += len(data)
+        if self._n - self._last >= 1_000_000 or not data:
+            self._last = self._n
+            self._report(self._n)
+        return data
+
+    def readable(self):
+        return True

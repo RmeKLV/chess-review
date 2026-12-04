@@ -9,7 +9,10 @@ function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;"
 function minutes(m) { return m < 1 ? "under a minute" : m < 90 ? `about ${Math.round(m)} minute${Math.round(m) === 1 ? "" : "s"}` : `about ${(m / 60).toFixed(1)} hours`; }
 function timeLeft(s) { return s == null ? "" : s < 45 ? ", under a minute left" : `, about ${Math.round(s / 60)} min left`; }
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 3500); }
-function show(id) { for (const s of ["wizard", "home"]) $(s).hidden = s !== id; }
+function show(id) {
+  for (const s of ["wizard", "home", "puzzles"]) $(s).hidden = s !== id;
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === id));
+}
 function openDialog(id) { $(id).hidden = false; }
 function closeDialogs() { document.querySelectorAll(".overlay").forEach(o => o.hidden = true); }
 
@@ -109,6 +112,7 @@ function nextSetupStep() {
 // ---------- home ----------
 async function enterHome() {
   show("home");
+  $("tabs").hidden = false;
   $("who").hidden = false; $("who").textContent = state.username;
   $("settingsBtn").hidden = false;
   await refreshGames();
@@ -179,6 +183,8 @@ on("progress", d => {
   if (d.job === "engine") setBar($("engineProgress"), d.done, d.total, text);
   if (d.job === "speed") setBar(wizardStep === "speed" && !$("wizard").hidden ? $("speedProgress") : $("job"), d.done, d.total, text);
   if (d.job === "analyse") setBar($("job"), d.done, d.total, text);
+  if (d.job === "puzzles") setBar($("pzProgress"), d.done, d.total,
+    d.total ? `Downloading: ${d.done} of ${d.total} MB${timeLeft(d.seconds_left)}` : `Downloading: ${d.done} MB`);
 });
 on("finished", async d => {
   if (d.job === "engine") {
@@ -236,7 +242,8 @@ function renderSettings() {
   $("setUserError").textContent = "";
   renderLevels($("setLevels"), state.level, true);
   $("setSpeed").textContent = state.nps ? `(${(state.nps / 1e6).toFixed(1)} million positions per second)` : "";
-  $("about").innerHTML = `Chess Review ${esc(state.version)} &middot; analysis by Stockfish &middot; pieces: Cardinal by sadsnake1 (CC BY-NC-SA 4.0) &middot; not affiliated with chess.com`;
+  renderPuzzleSettings();
+  $("about").innerHTML = `Chess Review ${esc(state.version)} &middot; analysis by Stockfish &middot; puzzles: Lichess puzzle database (CC0) &middot; pieces: Cardinal by sadsnake1 (CC BY-NC-SA 4.0) &middot; not affiliated with chess.com`;
 }
 $("settingsBtn").onclick = async () => { state = await api.state(); renderSettings(); openDialog("settingsDialog"); };
 $("setUserGo").dataset.label = "Save";
@@ -257,6 +264,144 @@ document.querySelectorAll("[data-donate]").forEach(el => el.onclick = e => { e.p
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = closeDialogs);
 document.querySelectorAll(".overlay").forEach(o => o.addEventListener("mousedown", e => { if (e.target === o) closeDialogs(); }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeDialogs(); });
+
+// ---------- puzzles ----------
+let board = null, pz = null, pzBusy = false;
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => t.dataset.tab === "puzzles" ? openPuzzles() : enterHome());
+
+async function openPuzzles() {
+  show("puzzles");
+  if (!board) {
+    board = new Board($("pzBoard"), await api.pieces());
+    board.onMove = sendMove;
+  }
+  if (!pz || pz.finished) nextPuzzle();
+}
+function setRating(r, change) {
+  $("pzRating").textContent = r;
+  const c = $("pzChange");
+  c.textContent = change ? `(${change > 0 ? "+" : ""}${change})` : "";
+  c.className = change > 0 ? "won" : change < 0 ? "lost" : "";
+}
+function setTally(s) { $("pzTally").textContent = s ? `This session: ${s.solved} solved, ${s.missed} missed` : ""; }
+function setButtons() {
+  const open = pz && !pz.finished;
+  $("pzHint").disabled = !open; $("pzSolution").disabled = !open;
+  $("pzNext").classList.toggle("primary", !open);
+}
+async function nextPuzzle() {
+  if (pzBusy) return;
+  pzBusy = true;
+  const r = await api.puzzle_next();
+  pzBusy = false;
+  $("pzResult").textContent = ""; $("pzResult").className = "pz-result"; $("pzTheme").textContent = "";
+  if (!r.ok) { pz = null; $("pzPrompt").textContent = r.error; board.set("8/8/8/8/8/8/8/8 w - - 0 1"); setButtons(); return; }
+  pz = r.puzzle;
+  setRating(r.rating, 0); setTally(r.session);
+  $("pzPrompt").textContent = pz.prompt;
+  $("pzGame").hidden = !pz.game;
+  if (pz.game) $("pzGameLink").dataset.url = pz.game.url;
+  setButtons();
+  if (pz.first_move) {
+    // Show the position, then the opponent's move that sets up the puzzle.
+    board.set(pz.fen, { orientation: pz.color });
+    await new Promise(res => setTimeout(res, 500));
+    board.set(pz.start_fen, { orientation: pz.color, last: pz.first_move, legal: pz.legal });
+  } else {
+    board.set(pz.fen, { orientation: pz.color, legal: pz.legal });
+  }
+}
+function finish(r) {
+  pz.finished = true;
+  if (r.rating !== undefined) setRating(r.rating, r.change);
+  if (r.session) setTally(r.session);
+  if (r.themes && r.themes.length) $("pzTheme").textContent = "Theme: " + r.themes.join(", ");
+  board.lock();
+  setButtons();
+}
+async function sendMove(uci) {
+  if (pz.source === "game") { $("pzResult").textContent = "Checking your move…"; $("pzResult").className = "pz-result"; }
+  for (const b of ["pzHint", "pzSolution", "pzNext"]) $(b).disabled = true;  // one answer at a time
+  const r = await api.puzzle_move(uci);
+  $("pzNext").disabled = false; setButtons();
+  if (!r.ok) { toast(r.error); board.set(pz.current || pz.start_fen, { orientation: pz.color, legal: pz.legalNow || pz.legal }); return; }
+  const res = $("pzResult");
+  if (r.result === "continue") {
+    await board.play(r.fens, [uci, r.reply]);
+    pz.current = r.fens[r.fens.length - 1]; pz.legalNow = r.legal;
+    board.set(pz.current, { orientation: pz.color, last: r.reply, legal: r.legal });
+    res.textContent = "✓ Good move. Keep going."; res.className = "pz-result good";
+    return;
+  }
+  if (r.result === "solved") {
+    res.textContent = r.note ? "✓ " + r.note : "✓ Correct!"; res.className = "pz-result good";
+  } else {
+    res.textContent = `✗ Not quite. The best move was ${r.best_san}.`; res.className = "pz-result bad";
+    pz.best = r.best;
+  }
+  finish(r);
+  if (r.result === "wrong") { $("pzSolution").disabled = false; }
+}
+$("pzNext").onclick = nextPuzzle;
+$("pzHint").onclick = async () => {
+  const r = await api.puzzle_hint();
+  if (!r.ok) return toast(r.error);
+  board.mark(r.square);
+  $("pzResult").textContent = "Hint: move the highlighted piece. (A hint counts as a miss.)"; $("pzResult").className = "pz-result";
+};
+$("pzSolution").onclick = async () => {
+  const r = await api.puzzle_solution();
+  if (!r.ok) return toast(r.error);
+  const base = pz.current || pz.start_fen;
+  board.set(base, { orientation: pz.color });
+  await board.play(r.fens, r.ucis, 700);
+  $("pzResult").textContent = "Solution shown."; $("pzResult").className = "pz-result";
+  finish(r);
+  $("pzSolution").disabled = true;
+};
+$("pzGameLink").onclick = e => { e.preventDefault(); location.href = e.target.dataset.url; };
+document.addEventListener("keydown", e => {
+  if ($("puzzles").hidden || document.querySelector(".overlay:not([hidden])")) return;
+  if ((e.key === "Enter" || e.key === "ArrowRight") && pz && pz.finished) nextPuzzle();
+});
+
+async function renderPuzzleSettings() {
+  const s = await api.puzzle_stats();
+  if (!s.ok) { $("setPuzzles").textContent = ""; return; }
+  $("setPuzzles").textContent = s.puzzles
+    ? `(${s.puzzles.toLocaleString()} puzzles, ${s.full ? "full Lichess set" : "built-in set"}, your rating ${s.rating})`
+    : "";
+  $("pzDownload").hidden = s.full; $("pzRemove").hidden = !s.full;
+}
+$("pzDownload").onclick = async () => {
+  $("pzError").textContent = "";
+  const r = await api.puzzles_download_full();
+  if (!r.ok) { $("pzError").textContent = r.error; return; }
+  $("pzDownload").disabled = true;
+  setBar($("pzProgress"), 0, 0, "Starting the download…");
+};
+$("pzStop").onclick = () => api.stop();
+$("pzRemove").onclick = async () => {
+  const r = await api.puzzles_remove_full();
+  if (!r.ok) { $("pzError").textContent = r.error; return; }
+  renderPuzzleSettings();
+};
+$("pzReset").onclick = async () => {
+  if (!confirm("Reset your puzzle rating and history? Puzzles start again from your chess.com rating.")) return;
+  await api.puzzles_reset();
+  pz = null;
+  toast("Puzzle rating reset.");
+  renderPuzzleSettings();
+  if (!$("puzzles").hidden) nextPuzzle();
+};
+on("finished", d => {
+  if (d.job !== "puzzles") return;
+  $("pzDownload").disabled = false; $("pzProgress").hidden = true;
+  if (!d.ok) $("pzError").textContent = d.error;
+  else if (d.stopped) $("pzError").textContent = "Download stopped. The built-in puzzles are still in use.";
+  else toast(`All ${d.puzzles.toLocaleString()} Lichess puzzles are ready.`);
+  renderPuzzleSettings();
+});
 
 // ---------- start ----------
 async function init() {

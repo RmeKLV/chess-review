@@ -111,3 +111,40 @@ textarea { min-height:170px; resize:vertical; font:13px/1.4 Consolas, monospace;
 /* toast */
 #toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); z-index:30; background:var(--fg); color:var(--bg);
   padding:10px 18px; border-radius:9px; font-weight:600; box-shadow:0 4px 18px rgba(0,0,0,.3); }
+
+/* tabs */
+.tabs { display:flex; gap:4px; margin-left:16px; }
+.tab { border:0; background:none; padding:7px 14px; border-radius:999px; cursor:pointer; color:var(--muted); font-weight:600; }
+.tab:hover { background:var(--hover); color:var(--fg); }
+.tab.active { background:var(--card); color:var(--fg); box-shadow:0 0 0 1px var(--line); }
+
+/* puzzles */
+.puzzle-layout { display:grid; grid-template-columns:minmax(280px, 560px) minmax(240px, 1fr); gap:20px; align-items:start; }
+@media (max-width:760px) { .puzzle-layout { grid-template-columns:1fr; } }
+.puzzle-side { display:flex; flex-direction:column; gap:6px; }
+.puzzle-side p { margin:0; }
+.pz-rating { font-size:15px; } .pz-rating b { font-size:22px; margin:0 4px; }
+.pz-prompt { font-weight:600; font-size:16px; }
+.pz-result { min-height:1.45em; } .pz-result.good { color:var(--win); font-weight:600; } .pz-result.bad { color:var(--loss); font-weight:600; }
+.pz-buttons { margin-top:8px; flex-wrap:wrap; }
+.pz-tally { font-size:13px; }
+.won { color:var(--win); } .lost { color:var(--loss); }
+
+/* the interactive board */
+.pboard { position:relative; width:100%; aspect-ratio:1; border-radius:6px; overflow:hidden; --l:#ebecd0; --d:#739552; touch-action:none; }
+.pgrid { display:grid; grid-template-columns:repeat(8, 1fr); grid-template-rows:repeat(8, 1fr); width:100%; height:100%; }
+.pboard .sq { position:relative; user-select:none; }
+.pboard .sq.l { background:var(--l); } .pboard .sq.d { background:var(--d); }
+.pboard .sq.last::after, .pboard .sq.sel::after { content:""; position:absolute; inset:0; background:rgba(255,255,51,.45); }
+.pboard .sq.mark::after { content:""; position:absolute; inset:0; background:rgba(59,130,246,.5); }
+.pboard .sq.dot::before { content:""; position:absolute; left:36%; top:36%; width:28%; height:28%; border-radius:50%; background:rgba(0,0,0,.2); z-index:2; }
+.pboard .sq.cap::before { content:""; position:absolute; inset:4%; border-radius:50%; border:5px solid rgba(0,0,0,.2); z-index:2; }
+.pboard .pc { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; }
+.pboard .coord { position:absolute; font-size:11px; font-weight:700; z-index:3; pointer-events:none; }
+.pboard .coord.rk { left:3px; top:2px; } .pboard .coord.fl { right:3px; bottom:1px; }
+.pboard .sq.l .coord { color:var(--d); } .pboard .sq.d .coord { color:var(--l); }
+.pghost { position:fixed; z-index:50; pointer-events:none; }
+.ppromo { position:absolute; inset:0; z-index:10; display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(0,0,0,.45); }
+.ppromo button { width:18%; aspect-ratio:1; border-radius:10px; border:0; background:var(--card); cursor:pointer; padding:4px; }
+.ppromo button img { width:100%; height:100%; }
+.ppromo button.x { width:auto; aspect-ratio:auto; padding:8px 12px; font-size:16px; }

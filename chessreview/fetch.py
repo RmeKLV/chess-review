@@ -120,3 +120,17 @@ def fetch_games(username: str, cache_dir: Path, http_get=urlopen_json) -> list[G
         LAST_ERROR = str(e)
         print(f"Warning: could not download games ({e}); using cached games.", file=sys.stderr)
     return load_cached(cache_dir)
+
+
+def puzzle_seed(username: str, http_get=urlopen_json) -> int | None:
+    """The rating to start puzzles from: chess.com rapid, else blitz, else the highest current rating."""
+    try:
+        stats = http_get(STATS.format(u=username.lower()))
+    except (URLError, HTTPError, TimeoutError, OSError, ValueError):
+        return None
+    ratings = {k: v["last"]["rating"] for k, v in stats.items()
+               if k.startswith("chess_") and isinstance(v, dict) and "last" in v}
+    for key in ("chess_rapid", "chess_blitz"):
+        if key in ratings:
+            return ratings[key]
+    return max(ratings.values()) if ratings else None

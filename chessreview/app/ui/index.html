@@ -21,6 +21,11 @@ try { const t = localStorage.getItem("chess-review-theme"); if (t) document.docu
   <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings" hidden>&#x2699;</button>
   <button class="icon-btn" id="themeBtn" title="Light or dark" aria-label="Switch light or dark mode"></button>
 </header>
+<div class="update-bar" id="updateBar" role="status" hidden>
+  <span>Chess Review <b id="updateVer"></b> is available.</span>
+  <button class="btn" id="updateGet">Download</button>
+  <button class="icon-btn" id="updateClose" title="Hide until the next version" aria-label="Hide this notice">&#x2715;</button>
+</div>
 
 <main>
   <!-- First start -->
@@ -155,6 +160,11 @@ try { const t = localStorage.getItem("chess-review-theme"); if (t) document.docu
     <b>Speed test</b> <span class="muted" id="setSpeed"></span>
     <div class="row" style="margin-top:8px"><button class="btn" id="redoSpeed">Redo speed test</button>
       <span class="muted" style="font-size:13px">Keep the window in front while it runs.</span></div>
+  </div>
+  <div class="settings-section" id="oldReviews" hidden>
+    <b>Older reviews</b>
+    <div class="muted" id="oldText" style="margin-top:4px"></div>
+    <div class="row" style="margin-top:8px"><button class="btn" id="oldGo">Re-analyse them</button></div>
   </div>
   <div class="settings-section">
     <b>Puzzles</b> <span class="muted" id="setPuzzles"></span>

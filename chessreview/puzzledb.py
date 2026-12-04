@@ -61,12 +61,14 @@ def _good(r: list[str]) -> bool:
 
 
 def build(rows: Iterable[list[str]], out: Path, per_bucket: int | None, filters: bool,
-          progress=None, stop=None, rng: random.Random | None = None) -> int:
+          progress=None, stop=None, rng: random.Random | None = None, on_sorting=None) -> int:
     """Write the puzzle database to `out` and return how many puzzles it holds.
 
     per_bucket: keep at most this many puzzles per 100-point rating bucket (random sample), None = all.
     filters: keep only well-tested puzzles (rating deviation, popularity, number of plays).
     The file is written next to `out` and only renamed into place when complete.
+    on_sorting: called once all rows are read, before the (slow) sorting and indexing.
+    stop: checked while reading and, through SQLite, during sorting too.
     """
     out = Path(out)
     tmp = out.with_name(out.name + ".tmp")
@@ -75,6 +77,8 @@ def build(rows: Iterable[list[str]], out: Path, per_bucket: int | None, filters:
     if tmp.exists():
         tmp.unlink()
     con = sqlite3.connect(tmp)
+    if stop:  # lets Stop interrupt long SQLite steps (sorting, indexing, compacting)
+        con.set_progress_handler(lambda: 1 if stop() else 0, 100_000)
     try:
         con.execute("create table raw (id text, fen text, moves text, rating int, themes text)")
         buckets: dict[int, list] = {}
@@ -112,15 +116,19 @@ def build(rows: Iterable[list[str]], out: Path, per_bucket: int | None, filters:
         con.executemany("insert into raw values (?,?,?,?,?)", batch)
         if stop and stop():
             raise Stopped()
+        if on_sorting:
+            on_sorting()
         con.execute("create table puzzles as select * from raw order by rating")
         con.execute("drop table raw")
         con.execute("create index puzzles_rating on puzzles (rating)")
         con.commit()
         total = con.execute("select count(*) from puzzles").fetchone()[0]
         con.execute("vacuum")
-    except BaseException:
+    except BaseException as e:
         con.close()
         tmp.unlink(missing_ok=True)
+        if isinstance(e, sqlite3.OperationalError) and stop and stop():
+            raise Stopped() from None  # SQLite reports the interruption as an error
         raise
     con.close()
     os.replace(tmp, out)

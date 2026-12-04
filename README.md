@@ -32,7 +32,7 @@ The uninstaller asks whether to delete your games and analysis too.
 - **Labels** when they're certain: *Left your knight undefended*, *Missed a free bishop*, *Missed checkmate in 2*, *Walked into checkmate*.
 - **Missed chances**: your opponent blundered and you didn't punish it.
 - **Evaluation graph**; click to jump to a move.
-- **Puzzles**: endless puzzles near your level, getting harder as you solve them. Your puzzle rating starts from your chess.com rating. Some puzzles come from your own reviewed mistakes ("find a better move"), and the rest lean towards the themes you get wrong most. About 145,000 Lichess puzzles are built in; in Settings you can download all of them (about 6 million, 310 MB).
+- **Puzzles**: endless puzzles near your level, getting harder as you solve them. Your puzzle rating starts from your chess.com rating. Some puzzles come from your own reviewed mistakes ("find a better move"), and the rest lean towards the themes you get wrong most. About 200,000 Lichess puzzles are built in; in Settings you can download all of them (about 6 million, 310 MB).
 - **Light and dark mode.**
 - **Same precision on every PC**: a fixed amount of engine work per move; slower PCs take longer.
 

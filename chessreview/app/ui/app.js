@@ -167,8 +167,8 @@ $("countGo").onclick = () => {
   startAnalysis(n >= newGames.count ? null : n);
 };
 
-async function startAnalysis(count, onlyAdded = false) {
-  const r = await api.analyse(count, onlyAdded);
+async function startAnalysis(count, onlyAdded = false, oldReviews = false) {
+  const r = await api.analyse(count, onlyAdded, oldReviews);
   if (!r.ok) return toast(r.error);
   $("analyseBtn").disabled = true;
   $("jobTitle").textContent = "Getting your games…";
@@ -183,8 +183,8 @@ on("progress", d => {
   if (d.job === "engine") setBar($("engineProgress"), d.done, d.total, text);
   if (d.job === "speed") setBar(wizardStep === "speed" && !$("wizard").hidden ? $("speedProgress") : $("job"), d.done, d.total, text);
   if (d.job === "analyse") setBar($("job"), d.done, d.total, text);
-  if (d.job === "puzzles") setBar($("pzProgress"), d.done, d.total,
-    d.total ? `Downloading: ${d.done} of ${d.total} MB${timeLeft(d.seconds_left)}` : `Downloading: ${d.done} MB`);
+  if (d.job === "puzzles") setBar($("pzProgress"), d.phase === "sorting" ? 1 : d.done, d.phase === "sorting" ? 1 : d.total,
+    d.phase === "sorting" ? "Sorting the puzzles by rating. This takes a few minutes; Stop still works." : d.total ? `Downloading: ${d.done} of ${d.total} MB${timeLeft(d.seconds_left)}` : `Downloading: ${d.done} MB`);
 });
 on("finished", async d => {
   if (d.job === "engine") {
@@ -194,7 +194,13 @@ on("finished", async d => {
   }
   if (d.job === "speed") {
     $("speedBtn").disabled = false; $("redoSpeed").disabled = false;
-    if (!d.ok) { (!$("wizard").hidden ? $("speedError") : $("setUserError")).textContent = d.error; return; }
+    $("stopBtn").disabled = false;
+    if (d.stopped || !d.ok) {
+      const msg = d.stopped ? (state.nps ? "Speed test stopped. Your earlier result is kept." : "Speed test stopped. Press Start to run it again.")
+                            : `The speed test didn't finish: ${d.error}`;
+      if (!$("wizard").hidden) $("speedError").textContent = msg; else { $("job").hidden = true; toast(msg); }
+      return;
+    }
     state = await api.state();
     if (!$("wizard").hidden) nextSetupStep();
     else { $("job").hidden = true; toast(`Speed: ${(d.nps / 1e6).toFixed(1)} million positions per second`); renderSettings(); }
@@ -243,8 +249,17 @@ function renderSettings() {
   renderLevels($("setLevels"), state.level, true);
   $("setSpeed").textContent = state.nps ? `(${(state.nps / 1e6).toFixed(1)} million positions per second)` : "";
   renderPuzzleSettings();
+  renderOldReviews();
   $("about").innerHTML = `Chess Review ${esc(state.version)} &middot; analysis by Stockfish &middot; puzzles: Lichess puzzle database (CC0) &middot; pieces: Cardinal by sadsnake1 (CC BY-NC-SA 4.0) &middot; not affiliated with chess.com`;
 }
+async function renderOldReviews() {
+  const r = await api.old_reviews();
+  $("oldReviews").hidden = !r.count;
+  if (!r.count) return;
+  $("oldText").textContent = `${r.count} game${r.count === 1 ? " was" : "s were"} reviewed by an older version, with shorter ` +
+    `best lines. Re-analysing gives the longer lines (${minutes(r.minutes)}).`;
+}
+$("oldGo").onclick = () => { closeDialogs(); startAnalysis(null, false, true); };
 $("settingsBtn").onclick = async () => { state = await api.state(); renderSettings(); openDialog("settingsDialog"); };
 $("setUserGo").dataset.label = "Save";
 $("setUserGo").onclick = async () => {
@@ -403,6 +418,16 @@ on("finished", d => {
   renderPuzzleSettings();
 });
 
+// ---------- update notice ----------
+async function checkUpdate() {
+  const r = await api.check_update();
+  if (!r || !r.version) return;
+  $("updateVer").textContent = r.version;
+  $("updateBar").hidden = false;
+  $("updateGet").onclick = () => api.open_release();
+  $("updateClose").onclick = () => { $("updateBar").hidden = true; api.dismiss_update(r.version); };
+}
+
 // ---------- start ----------
 async function init() {
   // Any call that fails outright still answers, so no button is ever left waiting.
@@ -413,6 +438,7 @@ async function init() {
   if (state.username && state.engine && state.nps && state.level) enterHome();
   else if (!state.username) goStep("welcome");
   else nextSetupStep();
+  checkUpdate();  // in the background; offline just means no notice
   if (state.busy) { $("analyseBtn").disabled = true; $("job").hidden = false; $("jobTitle").textContent = "Working…"; }
 }
 if (window.pywebview && window.pywebview.api) init();

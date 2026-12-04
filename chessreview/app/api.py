@@ -12,12 +12,14 @@ from __future__ import annotations
 import functools
 import json
 import os
+import sqlite3
 import threading
 import time
 from pathlib import Path
 
 from .. import DONATE_URL, __version__, core, engines, puzzledb
 from ..analyse import analyse_game
+from ..updates import RELEASES_PAGE, newer_version
 from ..fetch import USER_AGENT, fetch_games, player_exists, puzzle_seed as _puzzle_seed, user_rating
 from ..imports import add_files as _add_files, add_pasted as _add_pasted
 from ..puzzles import Trainer
@@ -27,6 +29,8 @@ from ..report import _pieces_json, _counts, _date, _opponent, outcome, write_gam
 DEFAULT_NPS = 2_000_000
 PUZZLES_URL = "https://database.lichess.org/lichess_db_puzzle.csv.zst"
 OFFLINE_PUZZLES = "Couldn't download the puzzles. Check your internet connection and try again."
+DISK_PUZZLES = ("Couldn't save the puzzles on this computer ({}). Check that there are about 2 GB of free "
+                "disk space and that no other program is using the data folder, then try again.")
 NOTHING_ADDED = ("No game was added. Copy the whole PGN text (on chess.com: Share, then PGN, then Copy), "
                  "and check that your chess.com username is White or Black in it.")
 
@@ -53,7 +57,7 @@ class _SafeMethods(type):
 class Api(metaclass=_SafeMethods):
     def __init__(self, root: Path, notify, fetch=fetch_games, analyse=analyse_game, bench=benchmark,
                  download=None, exists=player_exists, rating=user_rating, puzzle_seed=_puzzle_seed,
-                 download_puzzles=None):
+                 download_puzzles=None, latest=newer_version):
         from install import download_engine  # the installer module also works without the app
         self._root = Path(root)
         self._notify = notify
@@ -62,6 +66,7 @@ class Api(metaclass=_SafeMethods):
         self._exists, self._rating = exists, rating
         self._puzzle_seed = puzzle_seed
         self._download_puzzles = download_puzzles or _open_puzzles_download
+        self._latest = latest
         self._trainer: Trainer | None = None
         self._analyses_cache: tuple | None = None
         self._thread: threading.Thread | None = None
@@ -167,7 +172,12 @@ class Api(metaclass=_SafeMethods):
 
     def speed_test(self) -> dict:
         def work():
-            nps = round(self._bench(self._engine(), progress=self._progress("speed", "tests")))
+            try:
+                nps = round(self._bench(self._engine(), progress=self._progress("speed", "tests")))
+            except Exception:
+                if self._stop.is_set():  # Stop shuts the engine down mid-test: not an error
+                    return {"stopped": True}
+                raise
             self._save(nps=nps)
             return {"nps": nps}
         return self._start("speed", work)
@@ -182,13 +192,23 @@ class Api(metaclass=_SafeMethods):
         return {"count": n, "offline": fetch_module.LAST_ERROR is not None, "minutes": round(core.estimate_minutes(n, self._nodes(), cfg.get("nps") or DEFAULT_NPS), 1),
                 "minutes_each": round(core.estimate_minutes(1, self._nodes(), cfg.get("nps") or DEFAULT_NPS), 1)}
 
-    def analyse(self, count: int | None = None, only_added: bool = False) -> dict:
-        """count: the latest N new games (None = all). only_added: just games added with Add game."""
+    def old_reviews(self) -> dict:
+        """Games reviewed by an older version with shorter lines, and how long re-analysing them takes."""
+        n = sum(1 for a in self._all_analyses() if core.has_short_lines(a))
+        cfg = self._cfg()
+        return {"count": n, "minutes": round(core.estimate_minutes(n, self._nodes(), cfg.get("nps") or DEFAULT_NPS), 1)}
+
+    def analyse(self, count: int | None = None, only_added: bool = False, old_reviews: bool = False) -> dict:
+        """count: the latest N new games (None = all). only_added: just games added with Add game.
+        old_reviews: re-analyse the games an older version reviewed with shorter lines."""
         def work():
             cfg = self._cfg()
             nodes = self._nodes()
             col = core.collect(self._root, cfg["username"], nodes, fetch=self._fetch)
-            if only_added:
+            if old_reviews:
+                old = {a["id"] for a in self._all_analyses() if core.has_short_lines(a)}
+                todo = [r for r in col.recs if r.id in old]
+            elif only_added:
                 todo = [r for r in col.unanalysed if r.id in col.imported_ids]
             else:
                 todo = core.select(col, self._root, count=count)
@@ -213,7 +233,7 @@ class Api(metaclass=_SafeMethods):
     def stop(self) -> dict:
         """Stop the running job now: finished games stay saved, the current one is dropped."""
         self._stop.set()
-        engines.close_all()
+        engines.close_all(jobs_only=True)  # a puzzle move check in progress goes on
         return {"ok": True}
 
     def _all_analyses(self) -> list[dict]:
@@ -318,24 +338,49 @@ class Api(metaclass=_SafeMethods):
         def work():
             try:
                 return _download_and_build()
-            except OSError as e:  # no internet, connection dropped, server error
+            except _NetworkError as e:  # no internet, connection dropped, server error
                 raise RuntimeError(OFFLINE_PUZZLES) from e
+            except (OSError, sqlite3.Error) as e:  # disk full, file in use, no permission
+                raise RuntimeError(DISK_PUZZLES.format(e)) from e
 
         def _download_and_build():
             out = self._puzzles().full_db()
-            raw, total = self._download_puzzles()
+            try:
+                raw, total = self._download_puzzles()
+            except Exception as e:
+                raise _NetworkError(str(e)) from e
             report = self._progress("puzzles", "MB")
             stream = _Counting(raw, lambda n: report(round(n / 1e6), round(total / 1e6) if total else 0),
                                self._stop.is_set, total)
             try:
                 count = puzzledb.build(puzzledb.stream_rows(stream), out, per_bucket=None, filters=False,
-                                       stop=self._stop.is_set)
+                                       stop=self._stop.is_set,
+                                       on_sorting=lambda: self._notify("progress", {"job": "puzzles", "phase": "sorting"}))
             except core.Stopped:
                 return {"stopped": True}
             finally:
                 raw.close()
             return {"puzzles": count}
         return self._start("puzzles", work)
+
+    # ---------- updates ----------
+    def check_update(self) -> dict:
+        """{"version": "x.y.z"} when a newer release is out and not dismissed, else {"version": None}."""
+        v = self._latest(__version__)
+        if v and v == self._cfg().get("dismissed_update"):
+            v = None
+        return {"version": v}
+
+    def dismiss_update(self, version: str) -> dict:
+        """Hide the notice for this version; a later one shows it again."""
+        self._save(dismissed_update=str(version))
+        return {"ok": True}
+
+    def open_release(self) -> dict:
+        """Open the latest release page in the normal web browser (only this one fixed address)."""
+        import webbrowser
+        webbrowser.open(RELEASES_PAGE)
+        return {"ok": True}
 
     def open_donate(self) -> dict:
         """Open the Ko-fi page in the normal web browser (only this one fixed address)."""
@@ -360,6 +405,10 @@ def _open_puzzles_download():
     return resp, int(resp.headers.get("Content-Length") or 0)
 
 
+class _NetworkError(OSError):
+    """A problem with the download itself (not with saving it)."""
+
+
 class _Counting:
     """Wraps a download stream: reports bytes read, and stops the download when Stop is pressed."""
 
@@ -370,9 +419,12 @@ class _Counting:
     def read(self, size=-1):
         if self._stopped():
             raise core.Stopped()
-        data = self._raw.read(size)
+        try:
+            data = self._raw.read(size)
+        except Exception as e:
+            raise _NetworkError(str(e)) from e
         if not data and self._total and self._n < self._total:
-            raise OSError("the download ended early")  # a cut connection can look like a normal end
+            raise _NetworkError("the download ended early")  # a cut connection can look like a normal end
         self._n += len(data)
         if self._n - self._last >= 1_000_000 or not data:
             self._last = self._n

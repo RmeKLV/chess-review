@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sys
+import secrets
 import time
 from pathlib import Path
 
@@ -20,11 +21,12 @@ UI_DIR = Path(__file__).resolve().parent / "chessreview" / "app" / "ui"
 
 
 def dev(root: Path) -> None:
-    """Developer mode: no window; serve the UI to a normal browser (http://127.0.0.1:<port>/ui/index.html?dev)."""
+    """Developer mode: no window; serve the UI to a normal browser (http://127.0.0.1:<port>/ui/index.html?dev&key=...)."""
     events: list = []
     api = Api(root, lambda name, data: events.append([name, data]))
-    url, stop_server = server.start(root, UI_DIR, port=0, dev_api=api, dev_events=events)
-    print(f"Developer mode: open {url}/ui/index.html?dev   (Ctrl+C to stop)", flush=True)
+    key = secrets.token_urlsafe(24)  # only this printed address can use the backend
+    url, stop_server = server.start(root, UI_DIR, port=0, dev_api=api, dev_events=events, dev_key=key)
+    print(f"Developer mode: open {url}/ui/index.html?dev&key={key}   (Ctrl+C to stop)", flush=True)
     try:
         while True:
             time.sleep(1)

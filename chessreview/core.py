@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import __version__
-from .analyse import Stopped, analyse_game
+from .analyse import PV_LEN, Stopped, analyse_game
 from .fetch import GameRecord, fetch_games
 from .imports import import_games, migrate_import_folder
 from .report import write_game_page, write_index
@@ -109,6 +109,11 @@ def select(col: Collected, root: Path, count: int | None = None, last: int | Non
     return todo
 
 
+def has_short_lines(analysis: dict) -> bool:
+    """Analysed by a version that kept shorter engine lines (before 1.1.1: 6 half-moves)."""
+    return analysis.get("pv_len", 6) < PV_LEN
+
+
 def estimate_minutes(games: int, nodes: int, nps: float) -> float:
     return games * nodes * POSITIONS_PER_GAME / nps / 60
 
@@ -128,6 +133,7 @@ def analyse_games(todo: list[GameRecord], root: Path, nodes: int, engine, analys
         a = analyse(rec, engine, nodes, progress=on_progress, stop=stop)
         a["version"] = ANALYSIS_VERSION
         a["nodes"] = nodes
+        a["pv_len"] = PV_LEN
         write_json(analysis_dir / f"{rec.id}.json", a)
         out.append(a)
         if on_done:

@@ -14,6 +14,7 @@ import chess.engine
 
 from . import core, puzzledb
 from .analyse import _terminal_score
+from .engines import KeptEngine
 from .grading import grade, score_to_cp
 from .puzzledb import Puzzle
 from .report import _date, _opponent
@@ -214,7 +215,8 @@ class Trainer:
         self._analyses = analyses
         self._rng = rng or random.Random()
         self._own_share = OWN_SHARE
-        self._check = lambda fen, uci, best: check_own(fen, uci, best, self._engine_path())
+        self._kept = KeptEngine(os.cpu_count() or 1)  # stays open between own-game move checks
+        self._check = self._check_own
         self._progress = self._load()
         self._cur: dict | None = None  # {"kind": "lichess", "play": Play} or {"kind": "game", "own": {...}}
         self.session = {"solved": 0, "missed": 0}
@@ -224,17 +226,38 @@ class Trainer:
     def _file(self) -> Path:
         return self._root / "data" / "puzzles.json"
 
+    def _check_own(self, fen: str, uci: str, best_uci: str) -> tuple[bool, str | None]:
+        path = self._engine_path()
+        if path is None or not Path(path).exists():
+            return check_own(fen, uci, best_uci, None)
+        limit = chess.engine.Limit(nodes=OWN_NODES)
+        return check_own(fen, uci, best_uci, None, analyse=lambda b: self._kept.analyse(path, b, limit)["score"])
+
     def _load(self) -> dict:
+        """The saved progress. Anything damaged or of the wrong kind is dropped, keeping the rest."""
         d = core.read_json(self._file())
-        if not isinstance(d, dict):
-            d = {}
-        d.setdefault("rating", None)
-        d.setdefault("count", 0)   # finished Lichess puzzles (sets the rating's speed)
-        d.setdefault("total", 0)   # finished puzzles of any kind (spaces out own-game retries)
-        d.setdefault("done", {})
-        d.setdefault("themes", {})
-        d.setdefault("own", {})
-        return d
+        d = d if isinstance(d, dict) else {}
+
+        def num(v, lo, hi):
+            return isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
+
+        def count(v):
+            return int(v) if num(v, 0, 10**9) else 0
+
+        def obj(v):
+            return v if isinstance(v, dict) else {}
+
+        rating = d.get("rating")
+        return {
+            "rating": float(rating) if num(rating, 100, 4000) else None,
+            "count": count(d.get("count")),   # finished Lichess puzzles (sets the rating's speed)
+            "total": count(d.get("total")),   # finished puzzles of any kind (spaces out own-game retries)
+            "done": {str(k): bool(v) for k, v in obj(d.get("done")).items()},
+            "themes": {str(k): [int(v[0]), int(v[1])] for k, v in obj(d.get("themes")).items()
+                       if isinstance(v, list) and len(v) == 2 and num(v[0], 0, 10**9) and num(v[1], 0, 10**9)},
+            "own": {str(k): {"solved": bool(v.get("solved")), "due_at": count(v.get("due_at"))}
+                    for k, v in obj(d.get("own")).items() if isinstance(v, dict)},
+        }
 
     def _save(self) -> None:
         core.write_json(self._file(), self._progress)
@@ -313,6 +336,9 @@ class Trainer:
             own = due[0]
             board = chess.Board(own["fen"])
             self._cur = {"kind": "game", "own": own, "board": board}
+            path = self._engine_path()
+            if path is not None and Path(path).exists():
+                self._kept.warm(path)  # ready by the time a move is played
             puzzle = {"id": own["id"], "source": "game", "fen": own["fen"], "start_fen": own["fen"], "first_move": None,
                       "color": "white" if board.turn == chess.WHITE else "black", "legal": legal_map(board),
                       "prompt": f"In your game vs {own['opponent']} ({own['date']}) you played "

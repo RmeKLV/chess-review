@@ -28,9 +28,9 @@ class GameRecord:
     black_rating: int | None = None
 
 
-def urlopen_json(url: str) -> dict:
+def urlopen_json(url: str, timeout: float = 30) -> dict:
     req = Request(url, headers={"User-Agent": USER_AGENT})
-    with urlopen(req, timeout=30) as resp:
+    with urlopen(req, timeout=timeout) as resp:
         return json.load(resp)
 
 
@@ -122,8 +122,15 @@ def fetch_games(username: str, cache_dir: Path, http_get=urlopen_json) -> list[G
     return load_cached(cache_dir)
 
 
-def puzzle_seed(username: str, http_get=urlopen_json) -> int | None:
-    """The rating to start puzzles from: chess.com rapid, else blitz, else the highest current rating."""
+def _quick_json(url: str) -> dict:
+    return urlopen_json(url, timeout=5)
+
+
+def puzzle_seed(username: str, http_get=_quick_json) -> int | None:
+    """The rating to start puzzles from: chess.com rapid, else blitz, else the highest current rating.
+
+    Asked only once, for the very first puzzle, with a short wait: offline, the saved rating is used.
+    """
     try:
         stats = http_get(STATS.format(u=username.lower()))
     except (URLError, HTTPError, TimeoutError, OSError, ValueError):

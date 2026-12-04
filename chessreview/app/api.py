@@ -311,7 +311,7 @@ class Api(metaclass=_SafeMethods):
         return {"ok": True}
 
     def puzzles_download_full(self) -> dict:
-        """Download all Lichess puzzles (~270 MB) and build data/puzzles_full.db from them."""
+        """Download all Lichess puzzles (~310 MB) and build data/puzzles_full.db from them."""
         def work():
             try:
                 return _download_and_build()

@@ -1,10 +1,10 @@
 # Chess Review
 
-Free review of your chess.com games on your own computer. Chess Review downloads your games, analyses every move with Stockfish, and shows your blunders, mistakes and missed chances, with the best move and how each line plays out.
+Free Windows app that reviews your chess.com games on your own computer. Chess Review downloads your games, analyses every move with Stockfish, and shows your blunders, mistakes and missed chances, with the best move and how each line plays out. Then it trains you with puzzles, including ones made from your own mistakes.
 
 No account needed, and nothing is uploaded.
 
-![Demo: the review page, the first start, and playing out how the opponent punishes a mistake](docs/demo.gif)
+![Demo: the game list, a review with the best line and how the opponent punishes a mistake, then a Lichess puzzle and a puzzle from your own game](docs/demo.gif)
 
 ## Download for Windows
 
@@ -20,7 +20,10 @@ Needs Windows 10 or 11 (64-bit). Mac and Linux users can use the [command-line v
 2. **Analyse new games** fetches your latest games from chess.com and asks how many to analyse. **Stop** keeps the games that are already finished.
 3. **Click a game** to review it: ← → steps through the moves, ↑ ↓ jumps between your mistakes.
 4. **Games against bots** aren't available from chess.com's API. On chess.com use **Share → PGN → Copy**, then **+ Add game** in Chess Review (or drop a `.pgn` file).
-5. **Settings** (⚙): username, precision level, speed test, data folder.
+5. **Puzzles** (tab at the top): find the best move. Drag or click a piece; **Hint** and **Show solution** help, **Enter** gives the next puzzle. Puzzles from your own games say where they came from and link back to the game.
+6. **Settings** (⚙): username, precision level, speed test, puzzle set and puzzle rating, re-analysing games reviewed by an older version, data folder.
+
+When a new version is out, the app shows a small notice with a download link.
 
 The uninstaller asks whether to delete your games and analysis too.
 
@@ -28,7 +31,7 @@ The uninstaller asks whether to delete your games and analysis too.
 
 - **Move grading**: blunder, mistake or inaccuracy, by how much a move lowered your winning chances (the Lichess method).
 - **The best move** drawn as a green arrow, with your move as a red arrow.
-- **Playable lines**: for each mistake, step through the best line and the line that punishes your move, each with a short summary ("You win a rook", "This line ends in checkmate for you").
+- **Playable lines**: for each mistake, step through the best line and the line that punishes your move, each with a short summary ("You win a rook", "This line ends in checkmate for you") and the engine's verdict on it compared with your move, so a quiet best move shows what it is worth.
 - **Labels** when they're certain: *Left your knight undefended*, *Missed a free bishop*, *Missed checkmate in 2*, *Walked into checkmate*.
 - **Missed chances**: your opponent blundered and you didn't punish it.
 - **Evaluation graph**; click to jump to a move.

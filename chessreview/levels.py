@@ -11,6 +11,7 @@ from pathlib import Path
 import chess
 import chess.engine
 
+from .analyse import WORK_PER_POSITION
 from .engines import open_engine
 
 LEVELS = {"standard": 10_000_000, "deep": 40_000_000, "maximum": 150_000_000}  # positions per move
@@ -32,7 +33,7 @@ def suggest_level(rating: int | None) -> str:
 
 
 def estimate_minutes(level: str, nps: float, positions: int = POSITIONS_PER_GAME) -> float:
-    return LEVELS[level] * positions / nps / 60
+    return LEVELS[level] * positions * WORK_PER_POSITION / nps / 60
 
 
 def benchmark(engine_path: Path, seconds_per_position: float = 4.0, progress=None) -> float:

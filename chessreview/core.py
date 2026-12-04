@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import __version__
-from .analyse import PV_LEN, Stopped, analyse_game
+from .analyse import PV_LEN, WORK_PER_POSITION, Stopped, analyse_game
 from .fetch import GameRecord, fetch_games
 from .imports import import_games, migrate_import_folder
 from .report import write_game_page, write_index
@@ -115,7 +115,7 @@ def has_short_lines(analysis: dict) -> bool:
 
 
 def estimate_minutes(games: int, nodes: int, nps: float) -> float:
-    return games * nodes * POSITIONS_PER_GAME / nps / 60
+    return games * nodes * POSITIONS_PER_GAME * WORK_PER_POSITION / nps / 60
 
 
 def analyse_games(todo: list[GameRecord], root: Path, nodes: int, engine, analyse=analyse_game,

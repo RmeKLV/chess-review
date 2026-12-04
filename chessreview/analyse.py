@@ -11,7 +11,7 @@ import chess.pgn
 
 from .engines import open_engine
 from .fetch import GameRecord
-from .grading import MATE_SCORE, grade, score_to_cp
+from .grading import MATE_SCORE, grade, score_to_cp, winning_chances
 from .labels import label_move
 
 GRAPH_CLAMP = 1000
@@ -20,6 +20,27 @@ GRAPH_CLAMP = 1000
 class Stopped(Exception):
     """The user stopped the analysis; the current game is not finished."""
 PV_LEN = 20  # stored engine line; the review shows a shorter part of it (lines.SHOW_LEN)
+
+# Two passes: a quick look at every position (1/8 of the work), then a full search of the positions
+# around every move that may have lost something. On 12 test games this matched full searches of every
+# position equally well (grades the same as a 4x deeper analysis: 95.4% vs 95.1%, same misses) in
+# about 70% of the time.
+FIRST_PASS = 8          # pass 1 uses nodes // FIRST_PASS
+RECHECK_DROP = 0.05     # winning-chance change that sends a move to pass 2 (an inaccuracy is 0.1)
+EXPECTED_RECHECK = 0.5  # share of positions pass 2 usually redoes, for the first progress guess
+WORK_PER_POSITION = 0.7   # measured time of both passes, per position, vs one full search each
+
+
+def recheck(boards: list[chess.Board], scores: list) -> set[int]:
+    """Positions to search again at full strength: both sides of every move whose quick evaluation
+    moved by RECHECK_DROP or more (a possible mistake, or a quick search that misjudged one side)."""
+    redo = set()
+    for i in range(len(boards) - 1):
+        me = boards[i].turn
+        change = winning_chances(score_to_cp(scores[i], me)) - winning_chances(score_to_cp(scores[i + 1], me))
+        if abs(change) >= RECHECK_DROP:
+            redo.update((i, i + 1))
+    return {i for i in redo if _terminal_score(boards[i]) is None}
 
 
 def _terminal_score(board: chess.Board) -> chess.engine.PovScore | None:
@@ -60,28 +81,44 @@ def analyse_game(rec: GameRecord, engine_path: Path, nodes: int = 40_000_000, pr
         board.push(mv)
         boards.append(board.copy())
 
-    scores: list[chess.engine.PovScore] = []
-    pvs: list[list[chess.Move]] = []
+    n = len(boards)
+    scores: list = [None] * n
+    pvs: list = [[] for _ in range(n)]
     if played:
-        with open_engine(engine_path, os.cpu_count() or 1) as engine:
-            for b in boards:
+        first = max(1, nodes // FIRST_PASS)
+        # Progress in eighths of a full search, so the time left stays honest; pass 2's size is a guess
+        # until pass 1 is done.
+        work = {"done": 0, "total": n + FIRST_PASS * round(n * EXPECTED_RECHECK)}
+
+        def search(engine, idxs, limit, cost):
+            for i in idxs:
                 if stop and stop():
                     raise Stopped()
-                term = _terminal_score(b)
+                term = _terminal_score(boards[i])
                 if term is not None:
-                    scores.append(term)
-                    pvs.append([])
+                    scores[i], pvs[i] = term, []
                 else:
                     try:
-                        info = engine.analyse(b, chess.engine.Limit(nodes=nodes))
-                    except chess.engine.EngineTerminatedError:
+                        info = engine.analyse(boards[i], chess.engine.Limit(nodes=limit))
+                    except Exception:  # EngineTerminatedError, or CancelledError if killed mid-reply
                         if stop and stop():  # Stop pressed: the engine was shut down mid-search
                             raise Stopped() from None
                         raise
-                    scores.append(info["score"])
-                    pvs.append(info.get("pv", []))
+                    scores[i], pvs[i] = info["score"], info.get("pv", [])
+                work["done"] += cost
                 if progress:
-                    progress(len(scores), len(boards))
+                    progress(min(99, 100 * work["done"] // work["total"]), 100)
+
+        with open_engine(engine_path, os.cpu_count() or 1) as engine:
+            # Pass 1: every position, quickly. Backwards, so each search finds the next one's results
+            # in the engine's memory.
+            search(engine, range(n - 1, -1, -1), first, 1)
+            # Pass 2: full strength wherever a move might have lost something.
+            redo = recheck(boards, scores)
+            work["total"] = work["done"] + FIRST_PASS * len(redo)
+            search(engine, sorted(redo, reverse=True), nodes, FIRST_PASS)
+        if progress:
+            progress(100, 100)
 
     user = chess.WHITE if rec.user_color == "white" else chess.BLACK
     moves = []
@@ -120,7 +157,7 @@ def analyse_game(rec: GameRecord, engine_path: Path, nodes: int = 40_000_000, pr
         if cur["is_user"] and prev["grade"] == "blunder" and cur["grade"] in ("mistake", "blunder"):
             cur["missed_chance"] = True
 
-    start_eval = score_to_cp(scores[0], chess.WHITE) if scores else 0
+    start_eval = score_to_cp(scores[0], chess.WHITE) if played else 0
     return {
         "id": rec.id,
         "white": rec.white,

@@ -215,7 +215,7 @@ class Api(metaclass=_SafeMethods):
             report = {}
 
             def on_game(i, n, rec):
-                report["fn"] = self._progress("analyse", "positions")
+                report["fn"] = self._progress("analyse", "%")
                 self._notify("game", {"i": i, "total": n, "opponent": _opponent_of(rec), "type": rec.time_class})
 
             done = []

@@ -51,7 +51,8 @@ def progress_line(done: int, total: int, elapsed: float, unit: str = "positions"
     """A text progress bar, e.g. '  [######------]  35/70 positions, about 1 min left'."""
     width = 24
     filled = round(width * done / total) if total else width
-    line = f"  [{'#' * filled}{'-' * (width - filled)}] {done:>3}/{total} {unit}"
+    count = f"{done:>3}%" if unit == "%" else f"{done:>3}/{total} {unit}"
+    line = f"  [{'#' * filled}{'-' * (width - filled)}] {count}"
     if total and done >= total:
         return line + ", done"
     if done:
@@ -173,7 +174,7 @@ def run(username: str, root: Path, nodes: int, fetch=fetch_games, analyse=analys
     def on_game(i, n, rec):
         opp = rec.black if rec.user_color == "white" else rec.white
         print(f"Analysing {i}/{n}: vs {opp} ({rec.time_class})...", flush=True)
-        bar["show"] = _printer("positions")
+        bar["show"] = _printer("%")
 
     analyses = col.analyses + core.analyse_games(
         todo, root, nodes, engine or engine_path(), analyse=analyse,

@@ -179,7 +179,7 @@ $("stopBtn").onclick = async () => { $("stopBtn").disabled = true; $("jobTitle")
 on("game", d => { $("jobTitle").textContent = `Game ${d.i} of ${d.total}: vs ${d.opponent} (${d.type})`; });
 on("progress", d => {
   const text = d.job === "engine" ? (d.done >= d.total ? "Unpacking and installing…" : `${(d.done / 1e6).toFixed(1)} of ${(d.total / 1e6).toFixed(1)} MB`)
-             : `${d.done} of ${d.total} ${d.label}${d.done >= d.total ? ", done" : timeLeft(d.seconds_left)}`;
+             : `${d.label === "%" ? `${d.done}%` : `${d.done} of ${d.total} ${d.label}`}${d.done >= d.total ? ", done" : timeLeft(d.seconds_left)}`;
   if (d.job === "engine") setBar($("engineProgress"), d.done, d.total, text);
   if (d.job === "speed") setBar(wizardStep === "speed" && !$("wizard").hidden ? $("speedProgress") : $("job"), d.done, d.total, text);
   if (d.job === "analyse") setBar($("job"), d.done, d.total, text);

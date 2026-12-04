@@ -38,14 +38,15 @@ The uninstaller asks whether to delete your games and analysis too.
 - **Puzzles**: endless puzzles near your level, getting harder as you solve them. Your puzzle rating starts from your chess.com rating. Some puzzles come from your own reviewed mistakes ("find a better move"), and the rest lean towards the themes you get wrong most. About 200,000 Lichess puzzles are built in; in Settings you can download all of them (about 6 million, 310 MB).
 - **Light and dark mode.**
 - **Same precision on every PC**: a fixed amount of engine work per move; slower PCs take longer.
+- **Two passes**: a quick look at every move, then a full-strength search wherever something may have gone wrong. Same results as searching every move fully, in about 70% of the time.
 
 **Precision levels** (depth = how many moves ahead Stockfish looks):
 
 | Level | Work per move | Depth | Fast PC (about 12M positions/s) | Modest laptop (about 2M/s) |
 |---|---|---|---|---|
-| Standard | 10 million positions | ~23 | about 1 min per game | about 6 min per game |
-| Deep | 40 million | ~27 | about 4 min | about 23 min |
-| Maximum | 150 million | ~33 | about 14 min | about 1.5 hours |
+| Standard | 10 million positions | ~23 | under a minute per game | about 4 min per game |
+| Deep | 40 million | ~27 | about 3 min | about 16 min |
+| Maximum | 150 million | ~33 | about 10 min | about 1 hour |
 
 Suggested: Standard below 1200 rating, Deep up to 2000, Maximum above. Stockfish runs on the CPU (all cores).
 

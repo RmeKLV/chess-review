@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import __version__
 from .analyse import Stopped, analyse_game
 from .fetch import GameRecord, fetch_games
 from .imports import import_games, migrate_import_folder
@@ -134,8 +135,22 @@ def analyse_games(todo: list[GameRecord], root: Path, nodes: int, engine, analys
     return out
 
 
+PAGES_STAMP = ".made_by"  # in reports/: the version that wrote the pages
+
+
+def pages_current(root: Path) -> bool:
+    """Were the review pages written by this version? (An update may change how they look.)"""
+    p = Path(root) / "reports" / PAGES_STAMP
+    try:
+        return p.read_text(encoding="utf-8").strip() == __version__
+    except OSError:
+        return False
+
+
 def write_pages(root: Path, analyses: list[dict]) -> Path:
     reports = Path(root) / "reports"
     for a in analyses:
         write_game_page(a, reports)
-    return write_index(analyses, reports)
+    index = write_index(analyses, reports)
+    (reports / PAGES_STAMP).write_text(__version__, encoding="utf-8")
+    return index

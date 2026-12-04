@@ -19,7 +19,7 @@ GRAPH_CLAMP = 1000
 
 class Stopped(Exception):
     """The user stopped the analysis; the current game is not finished."""
-PV_LEN = 6
+PV_LEN = 20  # stored engine line; the review shows a shorter part of it (lines.SHOW_LEN)
 
 
 def _terminal_score(board: chess.Board) -> chess.engine.PovScore | None:

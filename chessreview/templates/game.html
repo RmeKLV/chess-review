@@ -158,7 +158,7 @@ function evalWords(cpWhite) {
 function startLine(kind) {
   const m = moves[ply], L = kind === "best" ? m.best_line : m.reply_line;
   if (!L || !L.sans.length) return;
-  line = Object.assign({}, L, { idx: 1, base: kind === "best" ? m.fen_before : positions[ply + 1],
+  line = Object.assign({}, L, { idx: 1, kind, ply, base: kind === "best" ? m.fen_before : positions[ply + 1],
     title: kind === "best" ? `If you had played ${m.best_san}` : `After your ${m.san}: how your opponent can punish it` });
   drawBoard(); drawCoach();
 }
@@ -173,6 +173,8 @@ function drawLine(c, svg, css) {
   const L = line;
   c.innerHTML = `<div class="box lineview"><div class="head">${esc(L.title)}</div>` +
     `<div class="label">${esc(L.summary)}</div>` +
+    (L.kind === "best" ? `<div class="line">With this line: <b>${evalWords(evalsWhite[L.ply])}</b> &middot; after your move: ${evalWords(evalsWhite[L.ply + 1])}</div>`
+                        : `<div class="line">After your move: <b>${evalWords(evalsWhite[L.ply + 1])}</b></div>`) +
     `<div class="pv">` + L.sans.map((s, i) => `<span class="pvm ${i + 1 === L.idx ? "cur" : ""}" data-i="${i + 1}">${lineNo(i)}${esc(s)}</span>`).join(" ") + `</div>` +
     `<div class="next">Move ${L.idx} of ${L.sans.length} &middot; &larr; &rarr; step through this line &middot; Esc to go back</div>` +
     `<div class="linebtns"><button data-exit="1">&#x2715; Back to the game</button></div></div>`;
@@ -243,7 +245,7 @@ function drawCoach() {
         (m.missed_chance ? ` <span class="badge missed">Missed chance</span>` : "") + `</div>` +
         (m.label && m.is_user ? `<div class="label">${esc(m.label)}</div>` : "") +
         `<div class="line">Best was <b style="color:var(--best)">${esc(m.best_san)}</b>` +
-        (!m.is_user && m.pv_san.length ? ` &middot; engine line: ${esc(m.pv_san.join(" "))}` : "") + `</div>` +
+        (!m.is_user && m.pv_san.length ? ` &middot; engine line: ${esc(m.pv_san.slice(0, 6).join(" "))}` : "") + `</div>` +
         (m.is_user ? `<div class="line">Before: ${evalWords(evalsWhite[ply])} &rarr; after your move: <b>${evalWords(evalsWhite[ply + 1])}</b></div>` +
           `<div class="linebtns">` + (m.best_line && m.best_line.sans.length ? `<button data-line="best">&#x25B6; Play the best line</button>` : "") +
           (m.reply_line && m.reply_line.sans.length ? `<button data-line="reply">&#x25B6; What happens after your move</button>` : "") + `</div>` : "") +

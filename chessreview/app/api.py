@@ -229,7 +229,10 @@ class Api(metaclass=_SafeMethods):
     def games(self) -> list[dict]:
         rows = []
         reports = self._root / "reports"
-        for a in sorted(self._all_analyses(), key=lambda a: a["end_time"], reverse=True):
+        analyses = self._all_analyses()
+        if analyses and not core.pages_current(self._root):
+            core.write_pages(self._root, analyses)  # written by an older version: refresh them once
+        for a in sorted(analyses, key=lambda a: a["end_time"], reverse=True):
             page = reports / f"game_{a['id']}.html"
             if not page.exists():
                 write_game_page(a, reports)

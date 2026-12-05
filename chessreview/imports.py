@@ -130,10 +130,15 @@ def read_pasted_pgn(ask=input) -> str:
     return "\n".join(lines).strip() + "\n"
 
 
-def _count_games(text: str, username: str) -> int:
+def game_ids(text: str, username: str) -> list[str]:
+    """The ids of the games of `username` in this PGN text."""
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "g.pgn").write_text(text, encoding="utf-8")
-        return len(import_games(Path(tmp), username))
+        return [r.id for r in import_games(Path(tmp), username)]
+
+
+def _count_games(text: str, username: str) -> int:
+    return len(game_ids(text, username))
 
 
 def _free_name(dest: Path, name: str) -> Path:

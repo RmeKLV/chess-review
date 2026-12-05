@@ -18,7 +18,8 @@ from .imports import import_games, migrate_import_folder
 from .report import write_game_page, write_index
 
 __all__ = ["Stopped", "Collected", "collect", "select", "analyse_games", "write_pages",
-           "load_cfg", "save_cfg", "estimate_minutes", "ANALYSIS_VERSION"]
+           "load_cfg", "save_cfg", "estimate_minutes", "ANALYSIS_VERSION",
+           "delete_reviews", "restore_games", "favourite_ids", "set_favourite", "expired_reviews", "removed_ids", "reviews_size"]
 
 ANALYSIS_VERSION = 3  # bump when the analysis output changes, so old games are re-analysed
 POSITIONS_PER_GAME = 70  # rough average, for time estimates
@@ -72,9 +73,10 @@ def collect(root: Path, username: str, nodes: int, fetch=fetch_games) -> Collect
     migrate_import_folder(root / "import", import_dir(root))
     online = fetch(username, root / "data" / "games")
     known = {r.id for r in online}
-    imported = [r for r in import_games(import_dir(root), username) if r.id not in known]
+    imported = list({r.id: r for r in import_games(import_dir(root), username) if r.id not in known}.values())  # a game added twice counts once
     imported_ids = {r.id for r in imported}
-    recs = sorted(online + imported, key=lambda r: r.end_time)
+    removed = removed_ids(root)
+    recs = sorted((r for r in online + imported if r.id not in removed), key=lambda r: r.end_time)
     analysis_dir = root / "data" / "analysis"
     unanalysed, analyses = [], []
     for rec in recs:
@@ -160,3 +162,77 @@ def write_pages(root: Path, analyses: list[dict]) -> Path:
     index = write_index(analyses, reports)
     (reports / PAGES_STAMP).write_text(__version__, encoding="utf-8")
     return index
+
+
+# ---------- deleting reviews ----------
+REMOVED_FILE = "removed.json"  # in data/: ids of deleted reviews, so their games aren't offered again
+FAVOURITES_FILE = "favourites.json"  # in data/: ids of favourite games, never deleted automatically
+KEEP_DAYS = (30, 90, 180, 365)  # the choices for deleting reviews automatically
+
+
+def removed_ids(root: Path) -> set[str]:
+    ids = read_json(Path(root) / "data" / REMOVED_FILE)
+    return set(ids) if isinstance(ids, list) else set()
+
+
+def _save_removed(root: Path, ids: set[str]) -> None:
+    write_json(Path(root) / "data" / REMOVED_FILE, sorted(ids))
+
+
+def favourite_ids(root: Path) -> set[str]:
+    ids = read_json(Path(root) / "data" / FAVOURITES_FILE)
+    return set(ids) if isinstance(ids, list) else set()
+
+
+def set_favourite(root: Path, game_id: str, on: bool) -> None:
+    favs = favourite_ids(root)
+    favs = favs | {game_id} if on else favs - {game_id}
+    write_json(Path(root) / "data" / FAVOURITES_FILE, sorted(favs))
+
+
+def delete_reviews(root: Path, ids) -> int:
+    """Delete the reviews (analysis and page) of these games and remember them, so the games aren't
+    offered for analysis again. Returns how many reviews were deleted."""
+    root = Path(root)
+    ids = {str(i) for i in ids}
+    n = 0
+    for gid in ids:
+        if "/" in gid or "\\" in gid or gid.startswith("."):
+            continue  # ids are file names; never let one point elsewhere
+        analysis = root / "data" / "analysis" / f"{gid}.json"
+        if analysis.exists():
+            analysis.unlink()
+            n += 1
+        page = root / "reports" / f"game_{gid}.html"
+        if page.exists():
+            page.unlink()
+    if ids:
+        _save_removed(root, removed_ids(root) | ids)
+        favs = favourite_ids(root)
+        if favs & ids:
+            write_json(root / "data" / FAVOURITES_FILE, sorted(favs - ids))
+    return n
+
+
+def restore_games(root: Path, ids) -> None:
+    """Games added again by hand: offer them for analysis again."""
+    removed = removed_ids(root)
+    if removed & set(ids):
+        _save_removed(root, removed - set(ids))
+
+
+def expired_reviews(root: Path, keep_days: int | None, now: float | None = None) -> list[str]:
+    """Reviews made more than keep_days ago (by the date the game was analysed). Favourites are kept."""
+    if not keep_days:
+        return []
+    cutoff = (now or time.time()) - keep_days * 86400
+    d = Path(root) / "data" / "analysis"
+    favs = favourite_ids(root)
+    return [p.stem for p in d.glob("*.json") if p.stat().st_mtime < cutoff and p.stem not in favs] if d.is_dir() else []
+
+
+def reviews_size(root: Path) -> int:
+    """Bytes used by the reviews: analyses and pages."""
+    root = Path(root)
+    files = list((root / "data" / "analysis").glob("*.json")) + list((root / "reports").glob("game_*.html"))
+    return sum(p.stat().st_size for p in files)

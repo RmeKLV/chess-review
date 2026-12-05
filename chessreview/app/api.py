@@ -21,10 +21,10 @@ from .. import DONATE_URL, __version__, core, engines, puzzledb
 from ..analyse import analyse_game
 from ..updates import RELEASES_PAGE, newer_version
 from ..fetch import USER_AGENT, fetch_games, player_exists, puzzle_seed as _puzzle_seed, user_rating
-from ..imports import add_files as _add_files, add_pasted as _add_pasted
+from ..imports import add_files as _add_files, add_pasted as _add_pasted, game_ids
 from ..puzzles import Trainer
 from ..levels import DEPTH, LEVELS, ORDER, benchmark, estimate_minutes, suggest_level
-from ..report import _pieces_json, _counts, _date, _opponent, outcome, write_game_page
+from ..report import _pieces_json, _counts, _date, _opponent, outcome, write_game_page, write_index
 
 DEFAULT_NPS = 2_000_000
 PUZZLES_URL = "https://database.lichess.org/lichess_db_puzzle.csv.zst"
@@ -247,11 +247,13 @@ class Api(metaclass=_SafeMethods):
 
     # ---------- the game list ----------
     def games(self) -> list[dict]:
+        self._auto_delete()
         rows = []
         reports = self._root / "reports"
         analyses = self._all_analyses()
         if analyses and not core.pages_current(self._root):
             core.write_pages(self._root, analyses)  # written by an older version: refresh them once
+        favs = core.favourite_ids(self._root)
         for a in sorted(analyses, key=lambda a: a["end_time"], reverse=True):
             page = reports / f"game_{a['id']}.html"
             if not page.exists():
@@ -261,8 +263,48 @@ class Api(metaclass=_SafeMethods):
                          "type": a["time_class"], "outcome": outcome(a["result"]), "result": a["result"],
                          "moves": len(a["moves"]) // 2 + len(a["moves"]) % 2, "blunders": c["blunder"],
                          "mistakes": c["mistake"], "inaccuracies": c["inaccuracy"],
-                         "url": f"/reports/game_{a['id']}.html"})
+                         "url": f"/reports/game_{a['id']}.html", "favourite": a["id"] in favs})
         return rows
+
+    # ---------- deleting reviews ----------
+    def _deleted(self, ids) -> int:
+        n = core.delete_reviews(self._root, ids)
+        if n:
+            write_index(self._all_analyses(), self._root / "reports")
+        return n
+
+    def _auto_delete(self) -> None:
+        old = core.expired_reviews(self._root, self._cfg().get("keep_days"))
+        if old:
+            self._deleted(old)
+
+    def delete_review(self, game_id: str) -> dict:
+        """Delete one game's review. The game isn't offered for analysis again (unless added by hand)."""
+        if not self._deleted([game_id]):
+            return {"ok": False, "error": "That review was already deleted."}
+        return {"ok": True}
+
+    def set_favourite(self, game_id: str, on: bool) -> dict:
+        """Favourite games show in the Favourites tab and are never deleted automatically."""
+        game_id = str(game_id)
+        if "/" in game_id or "\\" in game_id or not (self._root / "data" / "analysis" / f"{game_id}.json").exists():
+            return {"ok": False, "error": "That review was deleted."}
+        core.set_favourite(self._root, game_id, bool(on))
+        return {"ok": True}
+
+    def storage(self) -> dict:
+        """How much space the reviews use, and the setting for deleting them automatically."""
+        return {"bytes": core.reviews_size(self._root), "keep_days": self._cfg().get("keep_days"),
+                "choices": list(core.KEEP_DAYS)}
+
+    def set_keep_days(self, days: int | None) -> dict:
+        """Delete reviews automatically this many days after they were made (None: keep them)."""
+        if days is not None and days not in core.KEEP_DAYS:
+            return {"ok": False, "error": "Unknown choice."}
+        self._save(keep_days=days)
+        before = len(core.expired_reviews(self._root, days))
+        self._auto_delete()
+        return {"ok": True, "deleted": before}
 
     def overview(self) -> dict:
         rows = self.games()
@@ -275,11 +317,17 @@ class Api(metaclass=_SafeMethods):
     # ---------- adding games ----------
     def add_pasted(self, text: str) -> dict:
         user = self._cfg().get("username") or ""
+        core.restore_games(self._root, game_ids(text or "", user))
         n = _add_pasted(text or "", core.import_dir(self._root), user)
         return {"ok": n > 0, "added": n, "message": f"Added {n} game{'s' if n != 1 else ''}." if n else NOTHING_ADDED}
 
     def add_files(self, paths: list[str]) -> dict:
         user = self._cfg().get("username") or ""
+        for path in paths or []:
+            try:
+                core.restore_games(self._root, game_ids(Path(path).read_text(encoding="utf-8", errors="replace"), user))
+            except OSError:
+                pass  # add_files reports files it can't read
         n = _add_files(paths or [], core.import_dir(self._root), user)
         return {"ok": n > 0, "added": n, "message": f"Added {n} game{'s' if n != 1 else ''}." if n else NOTHING_ADDED}
 

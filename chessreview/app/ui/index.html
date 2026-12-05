@@ -14,6 +14,7 @@ try { const t = localStorage.getItem("chess-review-theme"); if (t) document.docu
   <div class="brand"><img src="icon.png" alt=""><span>Chess Review</span></div>
   <nav class="tabs" id="tabs" hidden>
     <button class="tab active" data-tab="home">Review</button>
+    <button class="tab" data-tab="favs">Favourites</button>
     <button class="tab" data-tab="puzzles">Puzzles</button>
   </nav>
   <div class="spacer"></div>
@@ -92,8 +93,8 @@ try { const t = localStorage.getItem("chess-review-theme"); if (t) document.docu
     </div>
     <div class="card table-card">
       <table>
-        <thead><tr><th>Date</th><th>Game</th><th class="opt">You</th><th class="opt">Type</th><th>Result</th><th class="opt n">Moves</th>
-          <th class="n blunder" title="Blunders">??</th><th class="n mistake" title="Mistakes">?</th><th class="n inaccuracy" title="Inaccuracies">?!</th></tr></thead>
+        <thead><tr><th class="fav"></th><th>Date</th><th>Game</th><th class="opt">You</th><th class="opt">Type</th><th>Result</th><th class="opt n">Moves</th>
+          <th class="n blunder" title="Blunders">??</th><th class="n mistake" title="Mistakes">?</th><th class="n inaccuracy" title="Inaccuracies">?!</th><th class="del"></th></tr></thead>
         <tbody id="games"></tbody>
       </table>
       <div class="empty" id="noGames" hidden>No games reviewed yet. Press <b>Analyse new games</b> to start.</div>
@@ -176,6 +177,12 @@ try { const t = localStorage.getItem("chess-review-theme"); if (t) document.docu
     <div id="pzProgress" hidden><div class="row"><div class="bar" style="flex:1"><div></div></div>
       <button class="btn danger" id="pzStop">Stop</button></div><div class="progress-text"></div></div>
     <div class="error" id="pzError"></div>
+  </div>
+  <div class="settings-section">
+    <b>Reviews</b> <span class="muted" id="setStorage"></span>
+    <div class="row" style="margin-top:8px"><span>Delete reviews automatically</span>
+      <select id="keepDays"></select></div>
+    <div class="muted" style="margin-top:4px">Counted from the day a game was reviewed. A deleted game isn't analysed again unless you add it with <b>Add game</b>. You can also delete one review with the &#x1F5D1; button in its row.</div>
   </div>
   <div class="settings-section">
     <div class="row"><button class="btn" id="openData">Open data folder</button>

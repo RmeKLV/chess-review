@@ -110,8 +110,13 @@ function nextSetupStep() {
 }
 
 // ---------- home ----------
-async function enterHome() {
+let favOnly = false;  // the Favourites tab: the same list, only the favourite games
+const NO_GAMES = $("noGames").innerHTML;
+async function enterHome(favs = false) {
+  favOnly = favs;
   show("home");
+  $("home").classList.toggle("fav-mode", favs);
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === (favs ? "favs" : "home")));
   $("tabs").hidden = false;
   $("who").hidden = false; $("who").textContent = state.username;
   $("settingsBtn").hidden = false;
@@ -125,14 +130,34 @@ async function refreshGames() {
   if (!ov || ov.games === undefined) ov = { games: 0, won: 0, drawn: 0, lost: 0, blunders_per_game: 0 };
   $("stGames").textContent = ov.games; $("stWon").textContent = ov.won; $("stDrawn").textContent = ov.drawn;
   $("stLost").textContent = ov.lost; $("stBlunders").textContent = ov.blunders_per_game;
+  if (favOnly) rows = rows.filter(r => r.favourite);
+  $("noGames").innerHTML = favOnly ? "No favourites yet. Press the &#x2606; in front of a game to add it here. Favourites are never deleted automatically." : NO_GAMES;
   $("noGames").hidden = rows.length > 0;
   $("games").innerHTML = rows.map(r => `
     <tr data-url="${esc(r.url)}">
+      <td class="fav"><button class="fav-btn ${r.favourite ? "on" : ""}" data-id="${esc(r.id)}" title="${r.favourite ? "Remove from favourites" : "Add to favourites (never deleted automatically)"}" aria-label="${r.favourite ? "Remove from favourites" : "Add to favourites"}" aria-pressed="${r.favourite}">${r.favourite ? "&#x2605;" : "&#x2606;"}</button></td>
       <td>${esc(r.date)}</td><td><b>vs ${esc(r.opponent)}</b></td><td class="opt">${esc(r.color)}</td><td class="opt">${esc(r.type)}</td>
       <td class="${r.outcome.toLowerCase()}">${esc(r.outcome)}</td><td class="opt n">${r.moves}</td>
       <td class="n blunder">${r.blunders}</td><td class="n mistake">${r.mistakes}</td><td class="n inaccuracy">${r.inaccuracies}</td>
+      <td class="del"><button class="del-btn" data-id="${esc(r.id)}" data-name="${esc(r.date)} vs ${esc(r.opponent)}" data-fav="${r.favourite}" title="Delete this review" aria-label="Delete this review">&#x1F5D1;</button></td>
     </tr>`).join("");
   $("games").querySelectorAll("tr").forEach(tr => tr.onclick = () => location.href = tr.dataset.url);
+  $("games").querySelectorAll(".del-btn").forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    const fav = b.dataset.fav === "true" ? " It's one of your favourites." : "";
+    if (!confirm(`Delete the review of ${b.dataset.name}?${fav} It won't be analysed again unless you add the game with Add game.`)) return;
+    const r = await api.delete_review(b.dataset.id);
+    toast(r.ok ? "Review deleted." : r.error);
+    await refreshGames();
+  });
+  $("games").querySelectorAll(".fav-btn").forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    const on = !b.classList.contains("on");
+    const r = await api.set_favourite(b.dataset.id, on);
+    if (!r.ok) toast(r.error);
+    else toast(on ? "Added to favourites." : "Removed from favourites.");
+    await refreshGames();
+  });
 }
 
 async function refreshNewCount() {
@@ -250,6 +275,7 @@ function renderSettings() {
   $("setSpeed").textContent = state.nps ? `(${(state.nps / 1e6).toFixed(1)} million positions per second)` : "";
   renderPuzzleSettings();
   renderOldReviews();
+  renderStorage();
   $("about").innerHTML = `Chess Review ${esc(state.version)} &middot; analysis by Stockfish &middot; puzzles: Lichess puzzle database (CC0) &middot; pieces: Cardinal by sadsnake1 (CC BY-NC-SA 4.0) &middot; not affiliated with chess.com`;
 }
 async function renderOldReviews() {
@@ -259,6 +285,21 @@ async function renderOldReviews() {
   $("oldText").textContent = `${r.count} game${r.count === 1 ? " was" : "s were"} reviewed by an older version, with shorter ` +
     `best lines. Re-analysing gives the longer lines (${minutes(r.minutes)}).`;
 }
+function sizeText(bytes) { return bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`; }
+function keepText(d) { return d % 365 === 0 ? `after ${d / 365} year${d === 365 ? "" : "s"}` : `after ${Math.round(d / 30)} month${d === 30 ? "" : "s"}`; }
+async function renderStorage() {
+  const s = await api.storage();
+  $("setStorage").textContent = s.bytes ? `(using ${sizeText(s.bytes)})` : "";
+  $("keepDays").innerHTML = `<option value="">Never</option>` +
+    s.choices.map(d => `<option value="${d}" ${d === s.keep_days ? "selected" : ""}>${keepText(d)}</option>`).join("");
+}
+$("keepDays").onchange = async () => {
+  const v = $("keepDays").value ? Number($("keepDays").value) : null;
+  const r = await api.set_keep_days(v);
+  if (!r.ok) return toast(r.error);
+  toast(r.deleted ? `Deleted ${r.deleted} older review${r.deleted === 1 ? "" : "s"}.` : v ? `Reviews will be deleted ${keepText(v)}.` : "Reviews are kept.");
+  renderStorage(); await refreshGames();
+};
 $("oldGo").onclick = () => { closeDialogs(); startAnalysis(null, false, true); };
 $("settingsBtn").onclick = async () => { state = await api.state(); renderSettings(); openDialog("settingsDialog"); };
 $("setUserGo").dataset.label = "Save";
@@ -282,7 +323,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeDialogs
 
 // ---------- puzzles ----------
 let board = null, pz = null, pzBusy = false;
-document.querySelectorAll(".tab").forEach(t => t.onclick = () => t.dataset.tab === "puzzles" ? openPuzzles() : enterHome());
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => t.dataset.tab === "puzzles" ? openPuzzles() : enterHome(t.dataset.tab === "favs"));
 
 async function openPuzzles() {
   show("puzzles");

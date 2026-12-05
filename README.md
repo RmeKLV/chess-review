@@ -21,7 +21,7 @@ Needs Windows 10 or 11 (64-bit). Mac and Linux users can use the [command-line v
 3. **Click a game** to review it: ← → steps through the moves, ↑ ↓ jumps between your mistakes.
 4. **Games against bots** aren't available from chess.com's API. On chess.com use **Share → PGN → Copy**, then **+ Add game** in Chess Review (or drop a `.pgn` file).
 5. **Puzzles** (tab at the top): find the best move. Drag or click a piece; **Hint** and **Show solution** help, **Enter** gives the next puzzle. Puzzles from your own games say where they came from and link back to the game.
-6. **Settings** (⚙): username, precision level, speed test, puzzle set and puzzle rating, re-analysing games reviewed by an older version, data folder.
+6. **Settings** (⚙): username, precision level, speed test, puzzle set and puzzle rating, re-analysing games reviewed by an older version, deleting old reviews automatically (each row also has a delete button; starred games in the Favourites tab are never deleted automatically), data folder.
 
 When a new version is out, the app shows a small notice with a download link.
 

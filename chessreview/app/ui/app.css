@@ -152,3 +152,18 @@ textarea { min-height:170px; resize:vertical; font:13px/1.4 Consolas, monospace;
 .ppromo button { width:18%; aspect-ratio:1; border-radius:10px; border:0; background:var(--card); cursor:pointer; padding:4px; }
 .ppromo button img { width:100%; height:100%; }
 .ppromo button.x { width:auto; aspect-ratio:auto; padding:8px 12px; font-size:16px; }
+
+/* deleting reviews */
+select { font:inherit; color:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
+td.del, th.del { width:1%; padding-left:0; text-align:right; }
+.del-btn { border:none; background:none; cursor:pointer; opacity:0; padding:2px 6px; border-radius:6px; font-size:15px; }
+tr:hover .del-btn, .del-btn:focus-visible { opacity:.6; }
+.del-btn:hover { opacity:1; background:var(--line); }
+
+/* favourites */
+td.fav, th.fav { width:1%; padding-right:0; }
+.fav-btn { border:none; background:none; cursor:pointer; padding:2px 6px; border-radius:6px; font-size:17px; line-height:1; color:var(--muted); opacity:.35; }
+tr:hover .fav-btn { opacity:.8; }
+.fav-btn.on { color:#e8b000; opacity:1; }
+.fav-btn:hover { background:var(--line); opacity:1; }
+.fav-mode .stats, .fav-mode .actions { display:none; }

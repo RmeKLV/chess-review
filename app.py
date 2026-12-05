@@ -26,7 +26,15 @@ def dev(root: Path) -> None:
     api = Api(root, lambda name, data: events.append([name, data]))
     key = secrets.token_urlsafe(24)  # only this printed address can use the backend
     url, stop_server = server.start(root, UI_DIR, port=0, dev_api=api, dev_events=events, dev_key=key)
-    print(f"Developer mode: open {url}/ui/index.html?dev&key={key}   (Ctrl+C to stop)", flush=True)
+    address = f"{url}/ui/index.html?dev&key={key}"
+    # The installed app has no console to print to, so the address is also saved in a file.
+    address_file = Path(root) / "data" / "dev-address.txt"
+    address_file.parent.mkdir(parents=True, exist_ok=True)
+    address_file.write_text(address + "\n", encoding="utf-8")
+    try:
+        print(f"Developer mode: open {address}   (Ctrl+C to stop)", flush=True)
+    except (OSError, AttributeError, ValueError):  # no console (windowed app): the file has it
+        pass
     try:
         while True:
             time.sleep(1)
@@ -36,6 +44,7 @@ def dev(root: Path) -> None:
         api.stop()
         engines.close_all()
         stop_server()
+        address_file.unlink(missing_ok=True)
 
 
 def main() -> None:

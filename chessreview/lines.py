@@ -82,6 +82,14 @@ def describe_line(fen: str, sans: list[str], user_color: str, show: int = SHOW_L
     return {"sans": out_sans, "ucis": ucis, "fens": fens, "summary": summary}
 
 
+def forced_mates(analysis: dict) -> list[bool]:
+    """For the position before each move, and the final one: does the engine's line end in checkmate
+    (or is it checkmate already)? Saved evaluations stop at 10 pawns, so they alone can't tell."""
+    moves = analysis["moves"]
+    out = [any(san.endswith("#") for san in m["pv_san"]) for m in moves]
+    return out + [bool(moves) and moves[-1]["san"].endswith("#")]
+
+
 def enrich(analysis: dict) -> dict:
     """Add `best_line` and `reply_line` to each of the user's graded moves (in place)."""
     moves = analysis["moves"]

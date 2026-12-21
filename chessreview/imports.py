@@ -39,10 +39,14 @@ def _safe_id(raw: str, pgn_text: str) -> str:
 def _end_time(h: chess.pgn.Headers) -> int:
     date = h.get("EndDate") or h.get("UTCDate") or h.get("Date") or ""
     clock = h.get("EndTime") or h.get("UTCTime") or "12:00:00"
-    for fmt in ("%Y.%m.%d %H:%M:%S", "%Y.%m.%d"):
+    # The time may name its zone: "16:21:53 GMT+0000" (converted), or "16:21:53 PDT" (the name is left out).
+    m = re.match(r"(\d{1,2}:\d{2}:\d{2})(?:\s*(?:GMT|UTC)([+-]\d{4})?\b)?", clock)
+    offset = (m.group(2) or "+0000") if m and re.search("GMT|UTC", clock) else ""
+    tries = [(f"{date} {m.group(1)} {offset}".strip(), "%Y.%m.%d %H:%M:%S" + (" %z" if offset else ""))] if m else []
+    for text, fmt in tries + [(date, "%Y.%m.%d")]:
         try:
-            return int(datetime.strptime(f"{date} {clock}" if "%H" in fmt else date, fmt).timestamp())
-        except ValueError:
+            return int(datetime.strptime(text, fmt).timestamp())
+        except (ValueError, OSError, OverflowError):  # OSError: Windows can't convert dates before 1970
             continue
     return 0
 

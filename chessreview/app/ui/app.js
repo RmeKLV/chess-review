@@ -295,6 +295,10 @@ async function renderStorage() {
 }
 $("keepDays").onchange = async () => {
   const v = $("keepDays").value ? Number($("keepDays").value) : null;
+  const old = await api.expired_count(v);
+  if (!old.ok) { toast(old.error); return renderStorage(); }
+  if (old.count && !confirm(`Delete ${old.count} review${old.count === 1 ? "" : "s"} now, and later ones ${keepText(v)}? This can't be undone. Favourites are kept.`))
+    return renderStorage();  // back to the saved choice
   const r = await api.set_keep_days(v);
   if (!r.ok) return toast(r.error);
   toast(r.deleted ? `Deleted ${r.deleted} older review${r.deleted === 1 ? "" : "s"}.` : v ? `Reviews will be deleted ${keepText(v)}.` : "Reviews are kept.");
@@ -331,7 +335,14 @@ async function openPuzzles() {
     board = new Board($("pzBoard"), await api.pieces());
     board.onMove = sendMove;
   }
-  if (!pz || pz.finished) nextPuzzle();
+  if (pz && !pz.finished) return;
+  if (!pz && !pzBusy) {  // the page was loaded again (e.g. after looking at a review): go on with the open puzzle
+    pzBusy = true;
+    const r = await api.puzzle_current();
+    pzBusy = false;
+    if (r.ok && r.puzzle) return showPuzzle(r);
+  }
+  nextPuzzle();
 }
 function setRating(r, change) {
   $("pzRating").textContent = r;
@@ -352,13 +363,18 @@ async function nextPuzzle() {
   pzBusy = false;
   $("pzResult").textContent = ""; $("pzResult").className = "pz-result"; $("pzTheme").textContent = "";
   if (!r.ok) { pz = null; $("pzPrompt").textContent = r.error; board.set("8/8/8/8/8/8/8/8 w - - 0 1"); setButtons(); return; }
+  await showPuzzle(r);
+}
+async function showPuzzle(r) {
   pz = r.puzzle;
   setRating(r.rating, 0); setTally(r.session);
   $("pzPrompt").textContent = pz.prompt;
   $("pzGame").hidden = !pz.game;
   if (pz.game) $("pzGameLink").dataset.url = pz.game.url;
   setButtons();
-  if (pz.first_move) {
+  if (pz.current) {  // partly solved already
+    board.set(pz.current, { orientation: pz.color, last: pz.last, legal: pz.legal });
+  } else if (pz.first_move) {
     // Show the position, then the opponent's move that sets up the puzzle.
     board.set(pz.fen, { orientation: pz.color });
     await new Promise(res => setTimeout(res, 500));
@@ -415,7 +431,12 @@ $("pzSolution").onclick = async () => {
   finish(r);
   $("pzSolution").disabled = true;
 };
-$("pzGameLink").onclick = e => { e.preventDefault(); location.href = e.target.dataset.url; };
+$("pzGameLink").onclick = async e => {
+  e.preventDefault();
+  const url = e.target.dataset.url;
+  if (pz && !pz.finished) await api.puzzle_hint();  // the review shows the answer, so it counts like a hint
+  location.href = url;
+};
 document.addEventListener("keydown", e => {
   if ($("puzzles").hidden || document.querySelector(".overlay:not([hidden])")) return;
   if ((e.key === "Enter" || e.key === "ArrowRight") && pz && pz.finished) nextPuzzle();
@@ -480,7 +501,10 @@ async function init() {
   else if (!state.username) goStep("welcome");
   else nextSetupStep();
   checkUpdate();  // in the background; offline just means no notice
-  if (state.busy) { $("analyseBtn").disabled = true; $("job").hidden = false; $("jobTitle").textContent = "Working…"; }
+  // The page was loaded again while a job runs: show that job where its own events update and end it.
+  if (state.job === "analyse") { $("analyseBtn").disabled = true; $("jobTitle").textContent = "Working…"; setBar($("job"), 0, 1, ""); }
+  if (state.job === "speed") { $("redoSpeed").disabled = true; $("jobTitle").textContent = "Speed test: keep this window in front…"; setBar($("job"), 0, 3, ""); }
+  if (state.job === "puzzles") { $("pzDownload").disabled = true; setBar($("pzProgress"), 0, 0, "Downloading…"); }
 }
 if (window.pywebview && window.pywebview.api) init();
 else window.addEventListener("pywebviewready", init);

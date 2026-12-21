@@ -15,7 +15,7 @@ import chess.engine
 from . import core, puzzledb
 from .analyse import _terminal_score
 from .engines import KeptEngine
-from .grading import grade, score_to_cp
+from .grading import MATE_SCORE, grade, score_to_cp
 from .puzzledb import Puzzle
 from .report import _date, _opponent
 
@@ -186,8 +186,12 @@ def check_own(fen: str, uci: str, best_uci: str, engine_path: Path | None, analy
     else:
         return False, None
     best, played = scores
-    if (best.pov(me).mate() or 0) > 0:
-        ok = (played.pov(me).mate() or 0) > 0
+
+    def mates(score) -> bool:  # a forced mate, or checkmate on the board
+        return (score.pov(me).mate() or 0) > 0 or score_to_cp(score, me) >= MATE_SCORE
+
+    if mates(best):
+        ok = mates(played)
     else:
         ok = grade(score_to_cp(best, me), score_to_cp(played, me)) is None
     return (True, f"Also good. The engine preferred {best_san}.") if ok else (False, None)
@@ -339,22 +343,39 @@ class Trainer:
             path = self._engine_path()
             if path is not None and Path(path).exists():
                 self._kept.warm(path)  # ready by the time a move is played
-            puzzle = {"id": own["id"], "source": "game", "fen": own["fen"], "start_fen": own["fen"], "first_move": None,
-                      "color": "white" if board.turn == chess.WHITE else "black", "legal": legal_map(board),
-                      "prompt": f"In your game vs {own['opponent']} ({own['date']}) you played "
-                                f"{own['played_san']} here. Find a better move.",
-                      "game": {k: own[k] for k in ("opponent", "date", "url", "played_san")}}
         else:
             p = self._pick_lichess(db)
             if p is None:
                 return {"ok": False, "error": ALL_DONE}
-            play = Play(p)
-            self._cur = {"kind": "lichess", "play": play}
-            puzzle = {"id": p.id, "source": "lichess", "fen": p.fen, "start_fen": play.start_fen,
-                      "first_move": play.first_move,
-                      "color": play.color, "legal": play.legal(),
-                      "prompt": f"{play.color.capitalize()} to move. Find the best move.", "game": None}
-        return {"ok": True, "puzzle": puzzle, "rating": rating, "session": dict(self.session)}
+            self._cur = {"kind": "lichess", "play": Play(p)}
+        return {"ok": True, "puzzle": self._describe(), "rating": rating, "session": dict(self.session)}
+
+    @_locked
+    def current(self) -> dict:
+        """The puzzle still open (the page was left, e.g. to look at a game, and opened again), as it stands
+        now. "puzzle" is None if there is none."""
+        if not self._cur or self._cur.get("finished"):
+            return {"ok": True, "puzzle": None}
+        return {"ok": True, "puzzle": self._describe(), "rating": round(self.rating()), "session": dict(self.session)}
+
+    def _describe(self) -> dict:
+        """The open puzzle for the page. current: the position now, if moves were played already (last: the
+        latest one), else None."""
+        if self._cur["kind"] == "game":
+            own, board = self._cur["own"], self._cur["board"]
+            return {"id": own["id"], "source": "game", "fen": own["fen"], "start_fen": own["fen"], "first_move": None,
+                    "color": "white" if board.turn == chess.WHITE else "black", "legal": legal_map(board),
+                    "current": None, "last": None,
+                    "prompt": f"In your game vs {own['opponent']} ({own['date']}) you played "
+                              f"{own['played_san']} here. Find a better move.",
+                    "game": {k: own[k] for k in ("opponent", "date", "url", "played_san")}}
+        play = self._cur["play"]
+        moved = play.idx > 1
+        return {"id": play.puzzle.id, "source": "lichess", "fen": play.puzzle.fen, "start_fen": play.start_fen,
+                "first_move": play.first_move, "color": play.color, "legal": play.legal(),
+                "current": play.board.fen() if moved else None,
+                "last": play.puzzle.moves[play.idx - 1] if moved else None,
+                "prompt": f"{play.color.capitalize()} to move. Find the best move.", "game": None}
 
     # --- playing ---
     def _finish(self, solved: bool) -> dict:

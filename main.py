@@ -176,10 +176,12 @@ def run(username: str, root: Path, nodes: int, fetch=fetch_games, analyse=analys
         print(f"Analysing {i}/{n}: vs {opp} ({rec.time_class})...", flush=True)
         bar["show"] = _printer("%")
 
-    analyses = col.analyses + core.analyse_games(
+    new = core.analyse_games(
         todo, root, nodes, engine or engine_path(), analyse=analyse,
         on_game=on_game, on_progress=lambda d, t: bar["show"](d, t),
         on_done=lambda i, n, rec, secs: print(f"  done in {secs:.0f}s", flush=True))
+    redone = {a["id"] for a in new}
+    analyses = col.analyses + [a for a in col.lower if a["id"] not in redone] + new
     pages = [root / "reports" / f"game_{a['id']}.html" for a in analyses]
     pages.append(core.write_pages(root, analyses))
     return pages

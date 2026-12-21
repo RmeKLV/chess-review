@@ -148,9 +148,9 @@ let line = null; // when set, the board shows an engine line instead of the game
 
 function curFen() { return line ? (line.idx === 0 ? line.base : line.fens[line.idx - 1]) : positions[ply]; }
 function curLast() { return line ? (line.idx > 0 ? line.ucis[line.idx - 1] : null) : (ply > 0 ? moves[ply - 1].uci : null); }
-function evalWords(cpWhite) {
-  const u = userIsWhite ? cpWhite : -cpWhite, a = Math.abs(u);
-  const num = a >= 1000 ? (u > 0 ? "mate for you" : "mate against you") : (u > 0 ? "+" : u < 0 ? "\u2212" : "") + (a / 100).toFixed(1);
+function evalWords(i) { // the evaluation of position i (0 = the start). Saved evaluations stop at 10 pawns.
+  const u = userIsWhite ? evalsWhite[i] : -evalsWhite[i], a = Math.abs(u);
+  const num = a >= 1000 ? (GAME.mates[i] ? (u > 0 ? "mate for you" : "mate against you") : (u > 0 ? "+10 or more" : "\u221210 or worse")) : (u > 0 ? "+" : u < 0 ? "\u2212" : "") + (a / 100).toFixed(1);
   const w = a >= 900 ? (u > 0 ? "you're winning easily" : "you're lost") : a >= 300 ? (u > 0 ? "you're winning" : "you're losing")
           : a >= 120 ? (u > 0 ? "you're better" : "you're worse") : "about equal";
   return `${w} (${num})`;
@@ -173,8 +173,8 @@ function drawLine(c, svg, css) {
   const L = line;
   c.innerHTML = `<div class="box lineview"><div class="head">${esc(L.title)}</div>` +
     `<div class="label">${esc(L.summary)}</div>` +
-    (L.kind === "best" ? `<div class="line">With this line: <b>${evalWords(evalsWhite[L.ply])}</b> &middot; after your move: ${evalWords(evalsWhite[L.ply + 1])}</div>`
-                        : `<div class="line">After your move: <b>${evalWords(evalsWhite[L.ply + 1])}</b></div>`) +
+    (L.kind === "best" ? `<div class="line">With this line: <b>${evalWords(L.ply)}</b> &middot; after your move: ${evalWords(L.ply + 1)}</div>`
+                        : `<div class="line">After your move: <b>${evalWords(L.ply + 1)}</b></div>`) +
     `<div class="pv">` + L.sans.map((s, i) => `<span class="pvm ${i + 1 === L.idx ? "cur" : ""}" data-i="${i + 1}">${lineNo(i)}${esc(s)}</span>`).join(" ") + `</div>` +
     `<div class="next">Move ${L.idx} of ${L.sans.length} &middot; &larr; &rarr; step through this line &middot; Esc to go back</div>` +
     `<div class="linebtns"><button data-exit="1">&#x2715; Back to the game</button></div></div>`;
@@ -246,7 +246,7 @@ function drawCoach() {
         (m.label && m.is_user ? `<div class="label">${esc(m.label)}</div>` : "") +
         `<div class="line">Best was <b style="color:var(--best)">${esc(m.best_san)}</b>` +
         (!m.is_user && m.pv_san.length ? ` &middot; engine line: ${esc(m.pv_san.slice(0, 6).join(" "))}` : "") + `</div>` +
-        (m.is_user ? `<div class="line">Before: ${evalWords(evalsWhite[ply])} &rarr; after your move: <b>${evalWords(evalsWhite[ply + 1])}</b></div>` +
+        (m.is_user ? `<div class="line">Before: ${evalWords(ply)} &rarr; after your move: <b>${evalWords(ply + 1)}</b></div>` +
           `<div class="linebtns">` + (m.best_line && m.best_line.sans.length ? `<button data-line="best">&#x25B6; Play the best line</button>` : "") +
           (m.reply_line && m.reply_line.sans.length ? `<button data-line="reply">&#x25B6; What happens after your move</button>` : "") + `</div>` : "") +
         (m.missed_chance ? `<div class="line">Your opponent had just blundered, and this move let the chance slip.</div>` : "") +

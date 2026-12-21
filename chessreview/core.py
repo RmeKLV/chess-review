@@ -65,7 +65,8 @@ class Collected:
     unanalysed: list[GameRecord]           # not analysed (at this level) yet
     pending: list[GameRecord]              # unanalysed and not skipped earlier
     analyses: list[dict]                   # finished analyses
-    imported_ids: set[str] = field(default_factory=set)
+    imported_ids: set[str] = field(default_factory=set)  # added by hand (also if downloaded as well)
+    lower: list[dict] = field(default_factory=list)      # finished analyses at a lower level than asked for
 
 
 def collect(root: Path, username: str, nodes: int, fetch=fetch_games) -> Collected:
@@ -73,22 +74,24 @@ def collect(root: Path, username: str, nodes: int, fetch=fetch_games) -> Collect
     migrate_import_folder(root / "import", import_dir(root))
     online = fetch(username, root / "data" / "games")
     known = {r.id for r in online}
-    imported = list({r.id: r for r in import_games(import_dir(root), username) if r.id not in known}.values())  # a game added twice counts once
-    imported_ids = {r.id for r in imported}
+    added = {r.id: r for r in import_games(import_dir(root), username)}  # a game added twice counts once
+    imported_ids = set(added)
+    imported = [r for r in added.values() if r.id not in known]
     removed = removed_ids(root)
     recs = sorted((r for r in online + imported if r.id not in removed), key=lambda r: r.end_time)
     analysis_dir = root / "data" / "analysis"
-    unanalysed, analyses = [], []
+    unanalysed, analyses, lower = [], [], []
     for rec in recs:
         a = read_json(analysis_dir / f"{rec.id}.json")
-        if isinstance(a, dict):
-            if a.get("version") == ANALYSIS_VERSION and a.get("nodes", 0) >= nodes:
+        if isinstance(a, dict) and a.get("version") == ANALYSIS_VERSION and a.get("user_color") == rec.user_color:
+            if a.get("nodes", 0) >= nodes:
                 analyses.append(a)
                 continue
+            lower.append(a)
         unanalysed.append(rec)
     since = load_cfg(root).get("since")
     pending = [r for r in unanalysed if since is None or r.end_time >= since or r.id in imported_ids]
-    return Collected(recs, unanalysed, pending, analyses, imported_ids)
+    return Collected(recs, unanalysed, pending, analyses, imported_ids, lower)
 
 
 def select(col: Collected, root: Path, count: int | None = None, last: int | None = None) -> list[GameRecord]:
@@ -155,11 +158,12 @@ def pages_current(root: Path) -> bool:
         return False
 
 
-def write_pages(root: Path, analyses: list[dict]) -> Path:
+def write_pages(root: Path, analyses: list[dict], listed: list[dict] | None = None) -> Path:
+    """Write the page of every analysis, and the index page. listed: the games in the index (None = all)."""
     reports = Path(root) / "reports"
     for a in analyses:
         write_game_page(a, reports)
-    index = write_index(analyses, reports)
+    index = write_index(analyses if listed is None else listed, reports)
     (reports / PAGES_STAMP).write_text(__version__, encoding="utf-8")
     return index
 

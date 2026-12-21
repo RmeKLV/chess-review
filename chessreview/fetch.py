@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -12,6 +14,9 @@ USER_AGENT = "chess-review-tool"
 API = "https://api.chess.com/pub/player/{u}/games/archives"
 STATS = "https://api.chess.com/pub/player/{u}/stats"
 LAST_ERROR: str | None = None  # why the last download failed (None = it worked)
+# Everything a failed download can raise (HTTPException: the connection was cut mid-answer).
+NETWORK_ERRORS = (URLError, HTTPError, HTTPException, TimeoutError, OSError, ValueError)
+DRAWS = {"agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"}
 
 
 @dataclass
@@ -60,12 +65,15 @@ def _record(g: dict, username: str) -> GameRecord | None:
 
 def player_exists(username: str, http_get=urlopen_json) -> bool | None:
     """True/False if chess.com knows this player; None if chess.com couldn't be reached."""
+    name = username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9_-]+", name):
+        return False  # chess.com names have only these characters
     try:
-        http_get(f"https://api.chess.com/pub/player/{username.strip().lower()}")
+        http_get(f"https://api.chess.com/pub/player/{name}")
         return True
     except HTTPError as e:
         return False if e.code in (404, 410) else None
-    except (URLError, TimeoutError, OSError, ValueError):
+    except NETWORK_ERRORS:
         return None
 
 
@@ -73,7 +81,7 @@ def user_rating(username: str, http_get=urlopen_json) -> int | None:
     """The player's highest current chess.com rating (rapid, blitz, bullet or daily), or None."""
     try:
         stats = http_get(STATS.format(u=username.lower()))
-    except (URLError, HTTPError, TimeoutError, OSError, ValueError):
+    except NETWORK_ERRORS:
         return None
     ratings = [v["last"]["rating"] for k, v in stats.items()
                if k.startswith("chess_") and isinstance(v, dict) and "last" in v]
@@ -88,14 +96,40 @@ def load_cached(cache_dir: Path) -> list[GameRecord]:
         try:
             recs.append(GameRecord(**json.loads(p.read_text(encoding="utf-8"))))
         except (ValueError, TypeError, UnicodeDecodeError):
-            continue  # a damaged cache file: it's downloaded again next time
+            continue  # a damaged cache file: skipped
     return sorted(recs, key=lambda r: r.end_time)
 
 
-def fetch_games(username: str, cache_dir: Path, http_get=urlopen_json) -> list[GameRecord]:
-    """Fetch new games into cache_dir and return all cached standard games, oldest first.
+def _seen_by(rec: GameRecord, username: str) -> GameRecord | None:
+    """The saved game from this player's side; None if they didn't play in it. (The cache can hold games
+    of more than one player, when the username was changed.)"""
+    me, opponent = (rec.white, rec.black) if rec.user_color == "white" else (rec.black, rec.white)
+    if me.lower() == username.lower():
+        return rec
+    if opponent.lower() != username.lower():
+        return None
+    result = rec.result if rec.result in DRAWS else "lost" if rec.result == "win" else "win"
+    return replace(rec, user_color="black" if rec.user_color == "white" else "white", result=result)
 
-    Months already fetched are skipped, except the two newest, which may still be growing.
+
+MONTHS_FORMAT = 2
+
+
+def _finished_months(months_file: Path) -> set[str]:
+    """Months that don't need downloading again. A damaged list counts as empty, and so does one from
+    version 1.4.0 or older: those could mark a month as finished while it was still going on."""
+    try:
+        data = json.loads(months_file.read_text(encoding="utf-8"))
+        return set(data["finished"]) if data["format"] == MONTHS_FORMAT else set()
+    except (OSError, ValueError, TypeError, KeyError):
+        return set()
+
+
+def fetch_games(username: str, cache_dir: Path, http_get=urlopen_json) -> list[GameRecord]:
+    """Fetch new games into cache_dir and return this player's cached standard games, oldest first.
+
+    A month is finished, and not fetched again, once it was fetched while two newer months existed;
+    the two newest may still be growing.
     Network failures are reported as a warning; cached games are still returned.
     """
     global LAST_ERROR
@@ -103,23 +137,26 @@ def fetch_games(username: str, cache_dir: Path, http_get=urlopen_json) -> list[G
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     months_file = cache_dir / "_months.json"
-    done = set(json.loads(months_file.read_text())) if months_file.exists() else set()
+    done = _finished_months(months_file)
+    before = set(done)
     try:
         archives = http_get(API.format(u=username.lower()))["archives"]
         recent = set(archives[-2:])
         for url in archives:
-            if url in done and url not in recent:
+            if url in done:
                 continue
             for g in http_get(url).get("games", []):
                 rec = _record(g, username)
                 if rec:
                     (cache_dir / f"{rec.id}.json").write_text(json.dumps(asdict(rec)), encoding="utf-8")
-            done.add(url)
-        months_file.write_text(json.dumps(sorted(done)))
-    except (URLError, HTTPError, TimeoutError, OSError, KeyError, ValueError) as e:
+            if url not in recent:
+                done.add(url)
+    except (*NETWORK_ERRORS, KeyError) as e:
         LAST_ERROR = str(e)
         print(f"Warning: could not download games ({e}); using cached games.", file=sys.stderr)
-    return load_cached(cache_dir)
+    if done != before:  # also after a failure, so the next try continues from there
+        months_file.write_text(json.dumps({"format": MONTHS_FORMAT, "finished": sorted(done)}), encoding="utf-8")
+    return [r for r in (_seen_by(rec, username) for rec in load_cached(cache_dir)) if r]
 
 
 def _quick_json(url: str) -> dict:
@@ -133,7 +170,7 @@ def puzzle_seed(username: str, http_get=_quick_json) -> int | None:
     """
     try:
         stats = http_get(STATS.format(u=username.lower()))
-    except (URLError, HTTPError, TimeoutError, OSError, ValueError):
+    except NETWORK_ERRORS:
         return None
     ratings = {k: v["last"]["rating"] for k, v in stats.items()
                if k.startswith("chess_") and isinstance(v, dict) and "last" in v}

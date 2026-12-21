@@ -70,6 +70,7 @@ class Api(metaclass=_SafeMethods):
         self._trainer: Trainer | None = None
         self._analyses_cache: tuple | None = None
         self._thread: threading.Thread | None = None
+        self._job: str | None = None  # the name of the latest job
         self._stop = threading.Event()
         self._lock = threading.Lock()
 
@@ -104,6 +105,7 @@ class Api(metaclass=_SafeMethods):
             if self._thread and self._thread.is_alive():
                 return {"ok": False, "error": "Busy with another task. Wait for it to finish, or press Stop."}
             self._stop.clear()
+            self._job = job
 
             def target():
                 try:
@@ -126,6 +128,7 @@ class Api(metaclass=_SafeMethods):
         cfg = self._cfg()
         nps = cfg.get("nps") or DEFAULT_NPS
         suggested = suggest_level(cfg.get("rating"))
+        busy = bool(self._thread and self._thread.is_alive())
         return {
             "version": __version__,
             "donate_url": DONATE_URL,
@@ -136,7 +139,8 @@ class Api(metaclass=_SafeMethods):
             "level": cfg.get("level") if cfg.get("level") in LEVELS else None,
             "levels": [{"name": n, "depth": DEPTH[n], "minutes": round(estimate_minutes(n, nps), 1),
                         "suggested": n == suggested} for n in ORDER],
-            "busy": bool(self._thread and self._thread.is_alive()),
+            "busy": busy,
+            "job": self._job if busy else None,
             "data_folder": str(self._root / "data"),
         }
 
@@ -194,7 +198,7 @@ class Api(metaclass=_SafeMethods):
 
     def old_reviews(self) -> dict:
         """Games reviewed by an older version with shorter lines, and how long re-analysing them takes."""
-        n = sum(1 for a in self._all_analyses() if core.has_short_lines(a))
+        n = sum(1 for a in self._my_analyses() if core.has_short_lines(a))
         cfg = self._cfg()
         return {"count": n, "minutes": round(core.estimate_minutes(n, self._nodes(), cfg.get("nps") or DEFAULT_NPS), 1)}
 
@@ -206,7 +210,7 @@ class Api(metaclass=_SafeMethods):
             nodes = self._nodes()
             col = core.collect(self._root, cfg["username"], nodes, fetch=self._fetch)
             if old_reviews:
-                old = {a["id"] for a in self._all_analyses() if core.has_short_lines(a)}
+                old = {a["id"] for a in self._my_analyses() if core.has_short_lines(a)}
                 todo = [r for r in col.recs if r.id in old]
             elif only_added:
                 todo = [r for r in col.unanalysed if r.id in col.imported_ids]
@@ -226,7 +230,7 @@ class Api(metaclass=_SafeMethods):
                                    on_done=lambda i, n, rec, s: done.append(rec.id), stop=self._stop.is_set)
             except core.Stopped:
                 stopped = True
-            core.write_pages(self._root, self._all_analyses())
+            self._write_pages(self._all_analyses())
             return {"analysed": len(done), "stopped": stopped}
         return self._start("analyse", work)
 
@@ -245,6 +249,18 @@ class Api(metaclass=_SafeMethods):
                 out.append(a)
         return out
 
+    def _mine(self, analyses: list[dict]) -> list[dict]:
+        """Only the current player's reviews. Those of an earlier username stay saved, and show again when
+        that name is set again."""
+        user = (self._cfg().get("username") or "").lower()
+        return [a for a in analyses if not user or a[a["user_color"]].lower() == user]
+
+    def _my_analyses(self) -> list[dict]:
+        return self._mine(self._all_analyses())
+
+    def _write_pages(self, analyses: list[dict]) -> None:
+        core.write_pages(self._root, analyses, listed=self._mine(analyses))
+
     # ---------- the game list ----------
     def games(self) -> list[dict]:
         self._auto_delete()
@@ -252,7 +268,8 @@ class Api(metaclass=_SafeMethods):
         reports = self._root / "reports"
         analyses = self._all_analyses()
         if analyses and not core.pages_current(self._root):
-            core.write_pages(self._root, analyses)  # written by an older version: refresh them once
+            self._write_pages(analyses)  # written by an older version: refresh them once
+        analyses = self._mine(analyses)
         favs = core.favourite_ids(self._root)
         for a in sorted(analyses, key=lambda a: a["end_time"], reverse=True):
             page = reports / f"game_{a['id']}.html"
@@ -270,7 +287,7 @@ class Api(metaclass=_SafeMethods):
     def _deleted(self, ids) -> int:
         n = core.delete_reviews(self._root, ids)
         if n:
-            write_index(self._all_analyses(), self._root / "reports")
+            write_index(self._my_analyses(), self._root / "reports")
         return n
 
     def _auto_delete(self) -> None:
@@ -296,6 +313,10 @@ class Api(metaclass=_SafeMethods):
         """How much space the reviews use, and the setting for deleting them automatically."""
         return {"bytes": core.reviews_size(self._root), "keep_days": self._cfg().get("keep_days"),
                 "choices": list(core.KEEP_DAYS)}
+
+    def expired_count(self, days: int | None) -> dict:
+        """How many reviews set_keep_days(days) would delete right away (the page asks before it does)."""
+        return {"ok": True, "count": len(core.expired_reviews(self._root, days))}
 
     def set_keep_days(self, days: int | None) -> dict:
         """Delete reviews automatically this many days after they were made (None: keep them)."""
@@ -333,11 +354,12 @@ class Api(metaclass=_SafeMethods):
 
     # ---------- puzzles ----------
     def _analyses_for_puzzles(self) -> list[dict]:
-        """The reviewed games, re-read only when the analysis folder changes."""
+        """The player's reviewed games, re-read only when the analysis folder or the username changes."""
         d = self._root / "data" / "analysis"
-        key = tuple(sorted((p.name, p.stat().st_mtime_ns) for p in d.glob("*.json"))) if d.is_dir() else ()
+        files = tuple(sorted((p.name, p.stat().st_mtime_ns) for p in d.glob("*.json"))) if d.is_dir() else ()
+        key = (self._cfg().get("username"), files)
         if not self._analyses_cache or self._analyses_cache[0] != key:
-            self._analyses_cache = (key, self._all_analyses())
+            self._analyses_cache = (key, self._my_analyses())
         return self._analyses_cache[1]
 
     def _seed(self) -> int | None:
@@ -357,6 +379,9 @@ class Api(metaclass=_SafeMethods):
 
     def puzzle_next(self) -> dict:
         return self._puzzles().next()
+
+    def puzzle_current(self) -> dict:
+        return self._puzzles().current()
 
     def puzzle_move(self, uci: str) -> dict:
         return self._puzzles().move(uci)

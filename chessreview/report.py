@@ -8,10 +8,10 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from .lines import enrich
+from .fetch import DRAWS
+from .lines import enrich, forced_mates
 
 TEMPLATES = Path(__file__).parent / "templates"
-DRAWS = {"agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"}
 
 
 def outcome(result: str) -> str:
@@ -50,13 +50,16 @@ def _opponent(a: dict) -> str:
 
 
 def _date(a: dict) -> str:
-    return datetime.fromtimestamp(a["end_time"]).strftime("%Y-%m-%d %H:%M") if a["end_time"] else ""
+    if a["end_time"] < 86400 * 2:  # no known date (0, plus the game's number in its file)
+        return ""
+    return datetime.fromtimestamp(a["end_time"]).strftime("%Y-%m-%d %H:%M")
 
 
 def write_game_page(analysis: dict, out_dir: Path) -> Path:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     analysis = enrich(copy.deepcopy(analysis))
+    analysis["mates"] = forced_mates(analysis)
     page = (TEMPLATES / "game.html").read_text(encoding="utf-8")
     details = ", ".join(x for x in (analysis["time_class"], _date(analysis)) if x)
     title = f"vs {_opponent(analysis)}" + (f" ({details})" if details else "")

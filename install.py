@@ -14,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import zipfile
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -94,7 +95,7 @@ def download_engine(root: Path | None = None, progress=None) -> Path:
         data = buf.getvalue()
     except DownloadError:
         raise
-    except (URLError, HTTPError, TimeoutError, OSError, ValueError, KeyError) as e:
+    except (URLError, HTTPError, HTTPException, TimeoutError, OSError, ValueError, KeyError) as e:
         raise DownloadError("Couldn't download Stockfish. Check your internet connection and try again. "
                             f"({e})") from e
     with tempfile.TemporaryDirectory() as tmp:
